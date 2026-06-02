@@ -1,0 +1,194 @@
+package com.yourcompany.niftycapture.upstox;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.upstox.ApiClient;
+import com.upstox.feeder.MarketDataStreamerV3;
+import com.upstox.feeder.MarketUpdateV3;
+import com.upstox.feeder.constants.Mode;
+import com.yourcompany.niftycapture.cache.LiveMarketCache;
+import com.yourcompany.niftycapture.candle.CandleBuilder;
+import com.yourcompany.niftycapture.config.MarketDataProperties;
+import com.yourcompany.niftycapture.config.UpstoxProperties;
+import com.yourcompany.niftycapture.mapper.TickMapper;
+import com.yourcompany.niftycapture.model.InstrumentType;
+import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Service
+public class UpstoxMarketDataStreamerService {
+
+    private static final Logger log = LoggerFactory.getLogger(UpstoxMarketDataStreamerService.class);
+
+    private final MarketDataProperties marketProperties;
+    private final UpstoxProperties upstoxProperties;
+    private final UpstoxInstrumentClient instrumentClient;
+    private final UpstoxSubscriptionManager subscriptionManager;
+    private final TickMapper tickMapper;
+    private final LiveMarketCache liveMarketCache;
+    private final CandleBuilder candleBuilder;
+    private final ObjectMapper objectMapper;
+    private final Map<String, TickMapper.InstrumentMetadata> metadataByInstrumentKey = new ConcurrentHashMap<>();
+    private volatile MarketDataStreamerV3 streamer;
+    private volatile String registeredFutureInstrumentKey;
+
+    public UpstoxMarketDataStreamerService(
+            MarketDataProperties marketProperties,
+            UpstoxProperties upstoxProperties,
+            UpstoxInstrumentClient instrumentClient,
+            UpstoxSubscriptionManager subscriptionManager,
+            TickMapper tickMapper,
+            LiveMarketCache liveMarketCache,
+            CandleBuilder candleBuilder,
+            ObjectMapper objectMapper
+    ) {
+        this.marketProperties = marketProperties;
+        this.upstoxProperties = upstoxProperties;
+        this.instrumentClient = instrumentClient;
+        this.subscriptionManager = subscriptionManager;
+        this.tickMapper = tickMapper;
+        this.liveMarketCache = liveMarketCache;
+        this.candleBuilder = candleBuilder;
+        this.objectMapper = objectMapper;
+        metadataByInstrumentKey.put(marketProperties.spotInstrumentKey(),
+                new TickMapper.InstrumentMetadata(marketProperties.symbol() + " INDEX", marketProperties.symbol(), InstrumentType.INDEX, null, null, null));
+    }
+
+    @PostConstruct
+    void startIfEnabled() {
+        discoverAndRegisterNearestNiftyFuture();
+        if (marketProperties.autoStartStreamer() && upstoxProperties.hasAccessToken()) {
+            start();
+        }
+    }
+
+    public void start() {
+        if (!upstoxProperties.hasAccessToken()) {
+            log.warn("Upstox streamer not started because access token is blank");
+            return;
+        }
+        ApiClient apiClient = new ApiClient();
+        apiClient.setAccessToken(upstoxProperties.accessToken());
+        streamer = new MarketDataStreamerV3(apiClient, subscriptionManager.subscriptions(), mode());
+        streamer.setOnOpenListener(() -> log.info("Upstox MarketDataStreamerV3 websocket opened"));
+        streamer.setOnErrorListener(ex -> log.warn("Upstox MarketDataStreamerV3 websocket error", ex));
+        streamer.setOnCloseListener((code, reason) ->
+                log.warn("Upstox MarketDataStreamerV3 websocket closed with code {} and reason {}", code, reason));
+        streamer.setOnMarketUpdateListener(this::handleMarketUpdate);
+        streamer.connect();
+        log.info("Started Upstox MarketDataStreamerV3 with mode {} and subscriptions {}", mode(), subscriptionManager.subscriptions());
+    }
+
+    public void subscribe(String instrumentKey) {
+        subscriptionManager.subscribe(instrumentKey);
+        MarketDataStreamerV3 current = streamer;
+        if (current != null) {
+            try {
+                current.subscribe(Set.of(instrumentKey), mode());
+            } catch (RuntimeException ex) {
+                log.warn("Unable to subscribe {} on the active Upstox streamer yet; it remains in configured subscriptions",
+                        instrumentKey, ex);
+            }
+        }
+    }
+
+    public void unsubscribe(String instrumentKey) {
+        subscriptionManager.unsubscribe(instrumentKey);
+        MarketDataStreamerV3 current = streamer;
+        if (current != null) {
+            current.unsubscribe(Set.of(instrumentKey));
+        }
+    }
+
+    public void registerMetadata(String instrumentKey, TickMapper.InstrumentMetadata metadata) {
+        metadataByInstrumentKey.put(instrumentKey, metadata);
+    }
+
+    public Map<String, Object> status() {
+        Map<String, Object> status = new LinkedHashMap<>();
+        status.put("streamerStarted", streamer != null);
+        status.put("subscriptions", subscriptionManager.subscriptions());
+        status.put("metadataKeys", metadataByInstrumentKey.keySet());
+        status.put("registeredFutureInstrumentKey", registeredFutureInstrumentKey);
+        status.put("latestTickKeys", liveMarketCache.latestTicks().stream().map(tick -> tick.instrumentKey()).toList());
+        return status;
+    }
+
+    public Optional<String> registeredFutureInstrumentKey() {
+        return Optional.ofNullable(registeredFutureInstrumentKey);
+    }
+
+    public void handleFeedPayload(String jsonPayload) {
+        try {
+            JsonNode feeds = objectMapper.readTree(jsonPayload).path("feeds");
+            feeds.fields().forEachRemaining(entry -> {
+                TickMapper.InstrumentMetadata metadata = metadataByInstrumentKey.get(entry.getKey());
+                tickMapper.map(entry.getKey(), entry.getValue(), metadata).ifPresent(tick -> {
+                    liveMarketCache.putTick(tick);
+                    candleBuilder.onTick(tick);
+                });
+            });
+        } catch (Exception ex) {
+            log.warn("Unable to process Upstox feed payload", ex);
+        }
+    }
+
+    private void handleMarketUpdate(MarketUpdateV3 marketUpdate) {
+//        log.info("market data:{}",marketUpdate);
+        try {
+            handleFeedPayload(objectMapper.writeValueAsString(marketUpdate));
+        } catch (Exception ex) {
+            log.warn("Unable to serialize Upstox market update", ex);
+        }
+    }
+
+    private Mode mode() {
+        if ("full_d30".equalsIgnoreCase(upstoxProperties.feedMode())) {
+            return Mode.FULL_D30;
+        }
+        if ("full".equalsIgnoreCase(upstoxProperties.feedMode())) {
+            return Mode.FULL;
+        }
+        if ("option_greeks".equalsIgnoreCase(upstoxProperties.feedMode())) {
+            return Mode.OPTION_GREEKS;
+        }
+        return Mode.LTPC;
+    }
+
+    @Scheduled(fixedDelay = 60_000)
+    void ensureNearestNiftyFutureSubscribed() {
+        if (!upstoxProperties.hasAccessToken()) {
+            return;
+        }
+        discoverAndRegisterNearestNiftyFuture();
+    }
+
+    private void discoverAndRegisterNearestNiftyFuture() {
+        instrumentClient.findNearestNiftyFuture()
+                .ifPresentOrElse(this::registerFutureInstrument,
+                        () -> log.warn("NIFTY future instrument was not discovered; snapshots will wait for future candles"));
+    }
+
+    private void registerFutureInstrument(UpstoxInstrumentClient.FutureInstrument future) {
+        LocalDate expiryDate = future.expiryDate();
+        registerMetadata(future.instrumentKey(),
+                new TickMapper.InstrumentMetadata(future.instrumentName(), marketProperties.symbol(), InstrumentType.FUTURE, null, null, expiryDate));
+        subscribe(future.instrumentKey());
+        if (future.instrumentKey().equals(registeredFutureInstrumentKey)) {
+            return;
+        }
+        registeredFutureInstrumentKey = future.instrumentKey();
+        log.info("Registered NIFTY future {} ({}) expiring {} for market data streaming",
+                future.instrumentKey(), future.instrumentName(), expiryDate);
+    }
+}

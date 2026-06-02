@@ -1,0 +1,143 @@
+package com.yourcompany.niftycapture.rules;
+
+import com.yourcompany.niftycapture.cache.LatestTickStore;
+import com.yourcompany.niftycapture.model.MarketTick;
+import com.yourcompany.niftycapture.notification.TelegramNotificationService;
+import com.yourcompany.niftycapture.persistence.repository.TradeSignalJournalJdbcRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.util.Optional;
+
+@Component
+public class OpenTradeLiveMonitor {
+
+    private static final Logger log = LoggerFactory.getLogger(OpenTradeLiveMonitor.class);
+    private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
+
+    private final TradeSignalJournalJdbcRepository signalRepository;
+    private final LatestTickStore latestTickStore;
+    private final TelegramNotificationService notificationService;
+
+    public OpenTradeLiveMonitor(
+            TradeSignalJournalJdbcRepository signalRepository,
+            LatestTickStore latestTickStore,
+            TelegramNotificationService notificationService
+    ) {
+        this.signalRepository = signalRepository;
+        this.latestTickStore = latestTickStore;
+        this.notificationService = notificationService;
+    }
+
+    @Scheduled(fixedDelay = 20_000)
+    public void monitorOpenTrades() {
+        Instant monitorTime = Instant.now();
+        for (TradeSignalJournalJdbcRepository.OpenTrade trade : signalRepository.findOpenTrades()) {
+            monitorTrade(trade, monitorTime);
+        }
+    }
+
+    private void monitorTrade(TradeSignalJournalJdbcRepository.OpenTrade trade, Instant monitorTime) {
+        if (trade.entryPrice() == null) {
+            signalRepository.markLiveMonitorUnavailable(trade.id(), monitorTime, "ENTRY_PRICE_UNAVAILABLE");
+            log.info("Open trade id={} instrumentKey={} cannot be monitored because entry price is missing",
+                    trade.id(), trade.instrumentKey());
+            return;
+        }
+
+        Optional<MarketTick> tickOptional = latestTickStore.find(trade.instrumentKey());
+        if (tickOptional.isEmpty()) {
+            signalRepository.markLiveMonitorUnavailable(trade.id(), monitorTime, "NO_LIVE_TICK");
+            log.info("Open trade id={} instrumentKey={} has no live tick during monitor cycle",
+                    trade.id(), trade.instrumentKey());
+            return;
+        }
+
+        MarketTick tick = tickOptional.get();
+        BigDecimal marketPrice = tick.ltp();
+        if (marketPrice == null) {
+            signalRepository.markLiveMonitorUnavailable(trade.id(), monitorTime, "PRICE_UNAVAILABLE");
+            log.info("Open trade id={} instrumentKey={} live tick has no LTP", trade.id(), trade.instrumentKey());
+            return;
+        }
+
+        BigDecimal unrealizedPnl = marketPrice.subtract(trade.entryPrice());
+        BigDecimal unrealizedPnlPct = pct(unrealizedPnl, trade.entryPrice());
+        BigDecimal maxFavorablePrice = max(trade.maxFavorablePrice(), marketPrice);
+        BigDecimal maxAdversePrice = min(trade.maxAdversePrice(), marketPrice);
+        BigDecimal maxFavorablePnl = maxFavorablePrice.subtract(trade.entryPrice());
+        BigDecimal maxAdversePnl = maxAdversePrice.subtract(trade.entryPrice());
+        TradeExit exit = exitFor(trade, marketPrice).orElse(null);
+        String monitorStatus = exit == null ? "LIVE" : exit.result();
+        Instant marketTime = tick.effectiveTime() == null ? monitorTime : tick.effectiveTime();
+
+        int updated = signalRepository.updateLiveMonitor(
+                trade.id(),
+                monitorTime,
+                marketTime,
+                marketPrice,
+                unrealizedPnl,
+                unrealizedPnlPct,
+                maxFavorablePrice,
+                maxFavorablePnl,
+                pct(maxFavorablePnl, trade.entryPrice()),
+                maxAdversePrice,
+                maxAdversePnl,
+                pct(maxAdversePnl, trade.entryPrice()),
+                monitorStatus
+        );
+        if (updated == 0 || exit == null) {
+            return;
+        }
+
+        BigDecimal realizedPnl = exit.price().subtract(trade.entryPrice());
+        int closed = signalRepository.closeTrade(trade.id(), monitorTime, exit.result(), exit.price(), realizedPnl);
+        if (closed > 0) {
+            log.info("Closed open trade id={} result={} livePrice={} entry={} pnl={}",
+                    trade.id(), exit.result(), exit.price(), trade.entryPrice(), realizedPnl);
+            notificationService.tradeClosed(trade, monitorTime, exit.result(), exit.price(), realizedPnl);
+        }
+    }
+
+    private static Optional<TradeExit> exitFor(TradeSignalJournalJdbcRepository.OpenTrade trade, BigDecimal marketPrice) {
+        if (trade.stopLoss() != null && marketPrice.compareTo(trade.stopLoss()) <= 0) {
+            return Optional.of(new TradeExit("STOP_LOSS_HIT", trade.stopLoss()));
+        }
+        if (trade.target2() != null && marketPrice.compareTo(trade.target2()) >= 0) {
+            return Optional.of(new TradeExit("TARGET_2_HIT", trade.target2()));
+        }
+        if (trade.target1() != null && marketPrice.compareTo(trade.target1()) >= 0) {
+            return Optional.of(new TradeExit("TARGET_1_HIT", trade.target1()));
+        }
+        return Optional.empty();
+    }
+
+    private static BigDecimal pct(BigDecimal value, BigDecimal base) {
+        if (value == null || base == null || base.signum() == 0) {
+            return null;
+        }
+        return value.multiply(ONE_HUNDRED).divide(base, 4, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal max(BigDecimal left, BigDecimal right) {
+        if (left == null) {
+            return right;
+        }
+        return left.compareTo(right) >= 0 ? left : right;
+    }
+
+    private static BigDecimal min(BigDecimal left, BigDecimal right) {
+        if (left == null) {
+            return right;
+        }
+        return left.compareTo(right) <= 0 ? left : right;
+    }
+
+    private record TradeExit(String result, BigDecimal price) {
+    }
+}
