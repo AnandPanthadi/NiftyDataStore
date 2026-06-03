@@ -18,6 +18,9 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 
@@ -71,10 +74,16 @@ public class NiftySnapshotBuilder {
         List<Candle1m> futureVwapHistory = candleStore.recent(future.instrumentKey(), properties.futureVwapLookbackMinutes());
         List<Candle1m> ceVwapHistory = ce == null ? List.of() : candleStore.recent(ce.instrumentKey(), properties.optionVwapLookbackMinutes());
         List<Candle1m> peVwapHistory = pe == null ? List.of() : candleStore.recent(pe.instrumentKey(), properties.optionVwapLookbackMinutes());
+        List<Candle1m> futureSessionHistory = sessionHistory(future);
+        List<Candle1m> ceSessionHistory = sessionHistory(ce);
+        List<Candle1m> peSessionHistory = sessionHistory(pe);
 
         BigDecimal futureRollingVwap = vwapCalculator.calculate(futureVwapHistory);
         BigDecimal ceRollingVwap = vwapCalculator.calculate(ceVwapHistory);
         BigDecimal peRollingVwap = vwapCalculator.calculate(peVwapHistory);
+        BigDecimal futureSessionVwap = vwapCalculator.calculate(futureSessionHistory);
+        BigDecimal ceSessionVwap = vwapCalculator.calculate(ceSessionHistory);
+        BigDecimal peSessionVwap = vwapCalculator.calculate(peSessionHistory);
         future = withVwap(future, futureRollingVwap);
         ce = withVwap(ce, ceRollingVwap);
         pe = withVwap(pe, peRollingVwap);
@@ -108,11 +117,26 @@ public class NiftySnapshotBuilder {
         return Optional.of(new NiftyMarketSnapshot(
                 spot.time(), symbol, future.expiryDate(), optionChain == null ? null : optionChain.expiryDate(), atmStrike, spot, future, ce, pe,
                 ema20, ema50, ema200, rsi, trend(spot, ema20, ema50),
-                futureVwapSlope, ceVwapSlope, peVwapSlope, optionChain, regime,
+                futureVwapSlope, ceVwapSlope, peVwapSlope, futureSessionVwap, ceSessionVwap, peSessionVwap, optionChain, regime,
                 futureOrderflowBias, volatilityRegime,
                 vwapBias, oiBias, optionPremiumBias, liquidityBias, finalBias,
                 bullishScore, bearishScore, finalBias == DirectionBias.NO_TRADE ? "Score below approval threshold or required data missing" : null
         ));
+    }
+
+    private List<Candle1m> sessionHistory(Candle1m candle) {
+        if (candle == null || candle.instrumentKey() == null || candle.time() == null) {
+            return List.of();
+        }
+        Instant sessionStart = sessionStart(candle.time());
+        Instant endExclusive = candle.time().plus(1, ChronoUnit.MINUTES);
+        return candleStore.between(candle.instrumentKey(), sessionStart, endExclusive);
+    }
+
+    private Instant sessionStart(Instant candleTime) {
+        ZonedDateTime candleDateTime = candleTime.atZone(properties.zoneId());
+        LocalDate sessionDate = candleDateTime.toLocalDate();
+        return ZonedDateTime.of(sessionDate, properties.marketOpenTime(), properties.zoneId()).toInstant();
     }
 
     private static Candle1m withVwap(Candle1m c, BigDecimal vwap) {

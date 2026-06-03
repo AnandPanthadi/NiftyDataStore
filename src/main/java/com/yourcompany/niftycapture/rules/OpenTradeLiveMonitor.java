@@ -1,6 +1,9 @@
 package com.yourcompany.niftycapture.rules;
 
 import com.yourcompany.niftycapture.cache.LatestTickStore;
+import com.yourcompany.niftycapture.candle.RollingCandleStore;
+import com.yourcompany.niftycapture.config.MarketDataProperties;
+import com.yourcompany.niftycapture.model.Candle1m;
 import com.yourcompany.niftycapture.model.MarketTick;
 import com.yourcompany.niftycapture.notification.TelegramNotificationService;
 import com.yourcompany.niftycapture.persistence.repository.TradeSignalJournalJdbcRepository;
@@ -12,6 +15,8 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZonedDateTime;
 import java.util.Optional;
 
 @Component
@@ -22,16 +27,22 @@ public class OpenTradeLiveMonitor {
 
     private final TradeSignalJournalJdbcRepository signalRepository;
     private final LatestTickStore latestTickStore;
+    private final RollingCandleStore candleStore;
     private final TelegramNotificationService notificationService;
+    private final MarketDataProperties marketProperties;
 
     public OpenTradeLiveMonitor(
             TradeSignalJournalJdbcRepository signalRepository,
             LatestTickStore latestTickStore,
-            TelegramNotificationService notificationService
+            RollingCandleStore candleStore,
+            TelegramNotificationService notificationService,
+            MarketDataProperties marketProperties
     ) {
         this.signalRepository = signalRepository;
         this.latestTickStore = latestTickStore;
+        this.candleStore = candleStore;
         this.notificationService = notificationService;
+        this.marketProperties = marketProperties;
     }
 
     @Scheduled(fixedDelay = 20_000)
@@ -52,6 +63,11 @@ public class OpenTradeLiveMonitor {
 
         Optional<MarketTick> tickOptional = latestTickStore.find(trade.instrumentKey());
         if (tickOptional.isEmpty()) {
+            Optional<BigDecimal> forceExitPrice = forceExitFallbackPrice(trade);
+            if (forceExitDue(monitorTime) && forceExitPrice.isPresent()) {
+                closeTrade(trade, monitorTime, "TIME_EXIT", forceExitPrice.get());
+                return;
+            }
             signalRepository.markLiveMonitorUnavailable(trade.id(), monitorTime, "NO_LIVE_TICK");
             log.info("Open trade id={} instrumentKey={} has no live tick during monitor cycle",
                     trade.id(), trade.instrumentKey());
@@ -72,7 +88,9 @@ public class OpenTradeLiveMonitor {
         BigDecimal maxAdversePrice = min(trade.maxAdversePrice(), marketPrice);
         BigDecimal maxFavorablePnl = maxFavorablePrice.subtract(trade.entryPrice());
         BigDecimal maxAdversePnl = maxAdversePrice.subtract(trade.entryPrice());
-        TradeExit exit = exitFor(trade, marketPrice).orElse(null);
+        TradeExit exit = forceExitDue(monitorTime)
+                ? new TradeExit("TIME_EXIT", marketPrice)
+                : exitFor(trade, marketPrice).orElse(null);
         String monitorStatus = exit == null ? "LIVE" : exit.result();
         Instant marketTime = tick.effectiveTime() == null ? monitorTime : tick.effectiveTime();
 
@@ -95,12 +113,16 @@ public class OpenTradeLiveMonitor {
             return;
         }
 
-        BigDecimal realizedPnl = exit.price().subtract(trade.entryPrice());
-        int closed = signalRepository.closeTrade(trade.id(), monitorTime, exit.result(), exit.price(), realizedPnl);
+        closeTrade(trade, monitorTime, exit.result(), exit.price());
+    }
+
+    private void closeTrade(TradeSignalJournalJdbcRepository.OpenTrade trade, Instant exitTime, String result, BigDecimal exitPrice) {
+        BigDecimal realizedPnl = exitPrice.subtract(trade.entryPrice());
+        int closed = signalRepository.closeTrade(trade.id(), exitTime, result, exitPrice, realizedPnl);
         if (closed > 0) {
             log.info("Closed open trade id={} result={} livePrice={} entry={} pnl={}",
-                    trade.id(), exit.result(), exit.price(), trade.entryPrice(), realizedPnl);
-            notificationService.tradeClosed(trade, monitorTime, exit.result(), exit.price(), realizedPnl);
+                    trade.id(), result, exitPrice, trade.entryPrice(), realizedPnl);
+            notificationService.tradeClosed(trade, exitTime, result, exitPrice, realizedPnl);
         }
     }
 
@@ -115,6 +137,22 @@ public class OpenTradeLiveMonitor {
             return Optional.of(new TradeExit("TARGET_1_HIT", trade.target1()));
         }
         return Optional.empty();
+    }
+
+    private boolean forceExitDue(Instant monitorTime) {
+        LocalTime forceExitTime = marketProperties.forceExitTime();
+        if (forceExitTime == null) {
+            return false;
+        }
+        LocalTime currentTime = ZonedDateTime.ofInstant(monitorTime, marketProperties.zoneId()).toLocalTime();
+        return !currentTime.isBefore(forceExitTime);
+    }
+
+    private Optional<BigDecimal> forceExitFallbackPrice(TradeSignalJournalJdbcRepository.OpenTrade trade) {
+        if (trade.lastMarketPrice() != null) {
+            return Optional.of(trade.lastMarketPrice());
+        }
+        return candleStore.latest(trade.instrumentKey()).map(Candle1m::close);
     }
 
     private static BigDecimal pct(BigDecimal value, BigDecimal base) {

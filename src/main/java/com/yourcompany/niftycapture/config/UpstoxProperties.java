@@ -10,6 +10,7 @@ public record UpstoxProperties(
         String feedMode,
         String baseUrl,
         String instrumentSearchPath,
+        String optionContractPath,
         String optionChainPath
 ) {
     public boolean hasAccessToken() {

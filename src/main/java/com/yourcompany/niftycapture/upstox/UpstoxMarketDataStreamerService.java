@@ -12,13 +12,17 @@ import com.yourcompany.niftycapture.config.MarketDataProperties;
 import com.yourcompany.niftycapture.config.UpstoxProperties;
 import com.yourcompany.niftycapture.mapper.TickMapper;
 import com.yourcompany.niftycapture.model.InstrumentType;
+import jakarta.annotation.PreDestroy;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZonedDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -72,9 +76,16 @@ public class UpstoxMarketDataStreamerService {
         }
     }
 
-    public void start() {
+    public synchronized void start() {
         if (!upstoxProperties.hasAccessToken()) {
             log.warn("Upstox streamer not started because access token is blank");
+            return;
+        }
+        if (!tradingSessionOpenNow()) {
+            log.info("Upstox streamer not started because market is outside trading hours: {}", tradingWindowDescription());
+            return;
+        }
+        if (streamer != null) {
             return;
         }
         ApiClient apiClient = new ApiClient();
@@ -87,6 +98,30 @@ public class UpstoxMarketDataStreamerService {
         streamer.setOnMarketUpdateListener(this::handleMarketUpdate);
         streamer.connect();
         log.info("Started Upstox MarketDataStreamerV3 with mode {} and subscriptions {}", mode(), subscriptionManager.subscriptions());
+    }
+
+    public synchronized void stop() {
+        stop("manual stop");
+    }
+
+    @PreDestroy
+    void stopOnShutdown() {
+        stop("application shutdown");
+    }
+
+    private synchronized void stop(String reason) {
+        MarketDataStreamerV3 current = streamer;
+        if (current == null) {
+            return;
+        }
+        try {
+            current.disconnect();
+            log.info("Stopped Upstox MarketDataStreamerV3: {}", reason);
+        } catch (RuntimeException ex) {
+            log.warn("Unable to disconnect Upstox MarketDataStreamerV3 cleanly: {}", ex.getMessage());
+        } finally {
+            streamer = null;
+        }
     }
 
     public void subscribe(String instrumentKey) {
@@ -117,6 +152,8 @@ public class UpstoxMarketDataStreamerService {
     public Map<String, Object> status() {
         Map<String, Object> status = new LinkedHashMap<>();
         status.put("streamerStarted", streamer != null);
+        status.put("tradingSessionOpen", tradingSessionOpenNow());
+        status.put("tradingWindow", tradingWindowDescription());
         status.put("subscriptions", subscriptionManager.subscriptions());
         status.put("metadataKeys", metadataByInstrumentKey.keySet());
         status.put("registeredFutureInstrumentKey", registeredFutureInstrumentKey);
@@ -166,11 +203,16 @@ public class UpstoxMarketDataStreamerService {
     }
 
     @Scheduled(fixedDelay = 60_000)
-    void ensureNearestNiftyFutureSubscribed() {
-        if (!upstoxProperties.hasAccessToken()) {
+    void manageTradingSession() {
+        if (!marketProperties.autoStartStreamer() || !upstoxProperties.hasAccessToken()) {
             return;
         }
-        discoverAndRegisterNearestNiftyFuture();
+        if (tradingSessionOpenNow()) {
+            discoverAndRegisterNearestNiftyFuture();
+            start();
+            return;
+        }
+        stop("outside trading hours " + tradingWindowDescription());
     }
 
     private void discoverAndRegisterNearestNiftyFuture() {
@@ -190,5 +232,25 @@ public class UpstoxMarketDataStreamerService {
         registeredFutureInstrumentKey = future.instrumentKey();
         log.info("Registered NIFTY future {} ({}) expiring {} for market data streaming",
                 future.instrumentKey(), future.instrumentName(), expiryDate);
+    }
+
+    private boolean tradingSessionOpenNow() {
+        ZonedDateTime now = ZonedDateTime.now(marketProperties.zoneId());
+        DayOfWeek day = now.getDayOfWeek();
+        if (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY) {
+            return false;
+        }
+        LocalTime currentTime = now.toLocalTime();
+        LocalTime openTime = marketProperties.marketOpenTime();
+        LocalTime closeTime = marketProperties.marketCloseTime();
+        return !currentTime.isBefore(openTime) && currentTime.isBefore(closeTime);
+    }
+
+    private String tradingWindowDescription() {
+        return "%s-%s %s Monday-Friday".formatted(
+                marketProperties.marketOpenTime(),
+                marketProperties.marketCloseTime(),
+                marketProperties.zoneId()
+        );
     }
 }

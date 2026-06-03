@@ -9,6 +9,7 @@ import org.springframework.validation.annotation.Validated;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 
 @Validated
@@ -34,6 +35,9 @@ public record MarketDataProperties(
         @Min(1) int optionChainMaxAgeSeconds,
         @Min(1) int feedMaxAgeSeconds,
         @Min(0) int signalCooldownMinutes,
+        LocalTime marketOpenTime,
+        LocalTime marketCloseTime,
+        LocalTime forceExitTime,
         boolean autoStartStreamer
 ) {
 }

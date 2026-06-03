@@ -25,6 +25,10 @@ import java.util.Optional;
 public class RuleSignalEngine {
 
     private static final Logger log = LoggerFactory.getLogger(RuleSignalEngine.class);
+    private static final BigDecimal MAX_RISK_POINTS = BigDecimal.valueOf(15);
+    private static final BigDecimal RISK_PERCENT = BigDecimal.valueOf(0.20);
+    private static final BigDecimal TARGET_1_R_MULTIPLIER = BigDecimal.valueOf(1.5);
+    private static final BigDecimal TARGET_2_R_MULTIPLIER = BigDecimal.valueOf(2.5);
 
     private final MarketDataProperties properties;
     private final BullishRuleEvaluator bullishRuleEvaluator;
@@ -144,9 +148,10 @@ public class RuleSignalEngine {
 
     private static TradeSignal signal(NiftyMarketSnapshot s, DirectionBias direction, OptionType optionType, Candle1m option, SignalScore score) {
         BigDecimal entry = option.close();
-        BigDecimal stop = direction == DirectionBias.BULLISH ? entry.multiply(BigDecimal.valueOf(0.80)) : entry.multiply(BigDecimal.valueOf(0.80));
-        BigDecimal target1 = entry.multiply(BigDecimal.valueOf(1.25));
-        BigDecimal target2 = entry.multiply(BigDecimal.valueOf(1.50));
+        BigDecimal riskPoints = entry.multiply(RISK_PERCENT).min(MAX_RISK_POINTS);
+        BigDecimal stop = entry.subtract(riskPoints);
+        BigDecimal target1 = entry.add(riskPoints.multiply(TARGET_1_R_MULTIPLIER));
+        BigDecimal target2 = entry.add(riskPoints.multiply(TARGET_2_R_MULTIPLIER));
         return new TradeSignal(s.time(), s.symbol(), direction, optionType, option.instrumentKey(), option.instrumentName(), option.strike(), option.expiryDate(),
                 entry, stop, target1, target2, score.score(), String.join("; ", score.passedRules()),
                 score.passedRules(), score.failedRules(), s.time());

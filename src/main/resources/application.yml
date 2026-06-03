@@ -48,6 +48,9 @@ market:
   option-chain-max-age-seconds: 60
   feed-max-age-seconds: 15
   signal-cooldown-minutes: 5
+  market-open-time: "09:15"
+  market-close-time: "15:30"
+  force-exit-time: "15:20"
   auto-start-streamer: true
 
 upstox:
@@ -57,10 +60,11 @@ upstox:
   feed-mode: full_d30
   base-url: https://api.upstox.com
   instrument-search-path: /v2/instruments/search
+  option-contract-path: /v2/option/contract
   option-chain-path: /v2/option/chain
 
 telegram:
-  enabled: ${TELEGRAM_ENABLED:false}
+  enabled: ${TELEGRAM_ENABLED:true}
   bot-token: ${TELEGRAM_BOT_TOKEN:}
   chat-id: ${TELEGRAM_CHAT_ID:}
   quantity: ${TELEGRAM_QUANTITY:65}

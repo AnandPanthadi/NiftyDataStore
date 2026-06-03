@@ -66,7 +66,8 @@ public class TradeSignalJournalJdbcRepository {
         return jdbcTemplate.query("""
                 SELECT id, signal_time, symbol, direction, option_type, instrument_key, instrument_name, strike, expiry_date,
                        entry_price, stop_loss, target_1, target_2,
-                       max_favorable_price, max_adverse_price
+                       max_favorable_price, max_adverse_price,
+                       last_market_price, last_market_time
                 FROM trade_signal_journal
                 WHERE symbol = :symbol
                   AND result = 'OPEN'
@@ -79,7 +80,8 @@ public class TradeSignalJournalJdbcRepository {
         return jdbcTemplate.query("""
                 SELECT id, signal_time, symbol, direction, option_type, instrument_key, instrument_name, strike, expiry_date,
                        entry_price, stop_loss, target_1, target_2,
-                       max_favorable_price, max_adverse_price
+                       max_favorable_price, max_adverse_price,
+                       last_market_price, last_market_time
                 FROM trade_signal_journal
                 WHERE result = 'OPEN'
                 ORDER BY signal_time
@@ -225,7 +227,9 @@ public class TradeSignalJournalJdbcRepository {
                 rs.getBigDecimal("target_1"),
                 rs.getBigDecimal("target_2"),
                 rs.getBigDecimal("max_favorable_price"),
-                rs.getBigDecimal("max_adverse_price")
+                rs.getBigDecimal("max_adverse_price"),
+                rs.getBigDecimal("last_market_price"),
+                rs.getTimestamp("last_market_time") == null ? null : rs.getTimestamp("last_market_time").toInstant()
         );
     }
 
@@ -244,7 +248,9 @@ public class TradeSignalJournalJdbcRepository {
             java.math.BigDecimal target1,
             java.math.BigDecimal target2,
             java.math.BigDecimal maxFavorablePrice,
-            java.math.BigDecimal maxAdversePrice
+            java.math.BigDecimal maxAdversePrice,
+            java.math.BigDecimal lastMarketPrice,
+            Instant lastMarketTime
     ) {
     }
 }

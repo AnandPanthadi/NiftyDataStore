@@ -11,6 +11,7 @@ import org.springframework.web.client.RestClient;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Comparator;
 import java.util.Optional;
 import java.util.stream.StreamSupport;
@@ -83,6 +84,47 @@ public class UpstoxInstrumentClient {
         if (!upstoxProperties.hasAccessToken()) {
             return Optional.empty();
         }
+        Optional<LocalDate> expiryFromContracts = findNearestNiftyOptionExpiryFromContracts(tradingDate);
+        if (expiryFromContracts.isPresent()) {
+            return expiryFromContracts;
+        }
+        return findNearestNiftyOptionExpiryFromSearch(tradingDate);
+    }
+
+    private Optional<LocalDate> findNearestNiftyOptionExpiryFromContracts(LocalDate tradingDate) {
+        if (upstoxProperties.optionContractPath() == null || upstoxProperties.optionContractPath().isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            JsonNode response = restClient.get()
+                    .uri(uri -> uri.path(upstoxProperties.optionContractPath())
+                            .queryParam("instrument_key", marketProperties.spotInstrumentKey())
+                            .build())
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .header("Authorization", "Bearer " + upstoxProperties.accessToken())
+                    .retrieve()
+                    .body(JsonNode.class);
+
+            List<JsonNode> contracts = StreamSupport.stream(response.path("data").spliterator(), false)
+                    .filter(this::isNiftyOption)
+                    .toList();
+            Optional<LocalDate> nearestExpiry = contracts.stream()
+                    .map(node -> expiryDate(node.path("expiry")))
+                    .filter(expiryDate -> expiryDate != null && !expiryDate.isBefore(tradingDate))
+                    .min(Comparator.naturalOrder());
+            if (nearestExpiry.isEmpty()) {
+                log.warn("No NIFTY option expiry found from option contracts. rawContracts={} filteredContracts={} tradingDate={}",
+                        response.path("data").size(), contracts.size(), tradingDate);
+            }
+            return nearestExpiry;
+        } catch (RuntimeException ex) {
+            log.warn("Unable to discover nearest NIFTY option expiry from option contracts: {}", ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private Optional<LocalDate> findNearestNiftyOptionExpiryFromSearch(LocalDate tradingDate) {
         try {
             JsonNode response = restClient.get()
                     .uri(uri -> uri.path(upstoxProperties.instrumentSearchPath())
@@ -100,11 +142,18 @@ public class UpstoxInstrumentClient {
                     .retrieve()
                     .body(JsonNode.class);
 
-            return StreamSupport.stream(response.path("data").spliterator(), false)
+            List<JsonNode> contracts = StreamSupport.stream(response.path("data").spliterator(), false)
                     .filter(this::isNiftyOption)
+                    .toList();
+            Optional<LocalDate> nearestExpiry = contracts.stream()
                     .map(node -> expiryDate(node.path("expiry")))
                     .filter(expiryDate -> expiryDate != null && !expiryDate.isBefore(tradingDate))
                     .min(Comparator.naturalOrder());
+            if (nearestExpiry.isEmpty()) {
+                log.warn("No NIFTY option expiry found from instrument search. rawContracts={} filteredContracts={} tradingDate={}",
+                        response.path("data").size(), contracts.size(), tradingDate);
+            }
+            return nearestExpiry;
         } catch (RuntimeException ex) {
             log.warn("Unable to discover nearest NIFTY option expiry: {}", ex.getMessage());
             return Optional.empty();
