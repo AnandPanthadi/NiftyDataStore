@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.yourcompany.niftycapture.cache.LiveMarketCache;
 import com.yourcompany.niftycapture.config.MarketDataProperties;
 import com.yourcompany.niftycapture.config.UpstoxProperties;
+import com.yourcompany.niftycapture.marketdata.subscription.MarketSubscriptionRegistry;
+import com.yourcompany.niftycapture.marketdata.subscription.SubscriptionPurpose;
 import com.yourcompany.niftycapture.mapper.OptionChainMapper;
 import com.yourcompany.niftycapture.mapper.TickMapper;
 import com.yourcompany.niftycapture.model.InstrumentType;
@@ -21,6 +23,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -36,6 +40,7 @@ public class UpstoxOptionChainClient {
     private final RestClient restClient;
     private final UpstoxInstrumentClient instrumentClient;
     private final UpstoxMarketDataStreamerService streamerService;
+    private final MarketSubscriptionRegistry subscriptionRegistry;
     private final OptionChainMapper mapper;
     private final OptionChainSummaryBuilder summaryBuilder;
     private final AtmOptionSelector atmOptionSelector;
@@ -43,6 +48,7 @@ public class UpstoxOptionChainClient {
     private volatile LocalDate discoveredExpiryDate;
     private volatile String subscribedCeInstrumentKey;
     private volatile String subscribedPeInstrumentKey;
+    private volatile Instant lastAtmResubscribeTime;
 
     public UpstoxOptionChainClient(
             MarketDataProperties marketProperties,
@@ -50,6 +56,7 @@ public class UpstoxOptionChainClient {
             RestClient.Builder restClientBuilder,
             UpstoxInstrumentClient instrumentClient,
             UpstoxMarketDataStreamerService streamerService,
+            MarketSubscriptionRegistry subscriptionRegistry,
             OptionChainMapper mapper,
             OptionChainSummaryBuilder summaryBuilder,
             AtmOptionSelector atmOptionSelector,
@@ -60,6 +67,7 @@ public class UpstoxOptionChainClient {
         this.restClient = restClientBuilder.baseUrl(upstoxProperties.baseUrl()).build();
         this.instrumentClient = instrumentClient;
         this.streamerService = streamerService;
+        this.subscriptionRegistry = subscriptionRegistry;
         this.mapper = mapper;
         this.summaryBuilder = summaryBuilder;
         this.atmOptionSelector = atmOptionSelector;
@@ -150,8 +158,37 @@ public class UpstoxOptionChainClient {
             log.warn("Cannot subscribe ATM options because no strike value was available. atmStrike={}", atmStrike);
             return;
         }
-        subscribeOption(atm.ceInstrumentKey(), OptionType.CE, atm.strike(), expiryDate);
-        subscribeOption(atm.peInstrumentKey(), OptionType.PE, atm.strike(), expiryDate);
+        replaceStrategyAtmOptions(atm.ceInstrumentKey(), atm.peInstrumentKey(), atm.strike(), expiryDate);
+    }
+
+    private synchronized void replaceStrategyAtmOptions(String newCeKey, String newPeKey, BigDecimal strike, LocalDate expiryDate) {
+        Instant now = Instant.now();
+        if (lastAtmResubscribeTime != null
+                && Duration.between(lastAtmResubscribeTime, now).getSeconds() < marketProperties.atmResubscribeMinSeconds()
+                && !keyChanged(newCeKey, subscribedCeInstrumentKey)
+                && !keyChanged(newPeKey, subscribedPeInstrumentKey)) {
+            return;
+        }
+        if (lastAtmResubscribeTime != null
+                && Duration.between(lastAtmResubscribeTime, now).getSeconds() < marketProperties.atmResubscribeMinSeconds()) {
+            log.info("Skipping ATM resubscribe due to throttle. currentCe={} currentPe={} newCe={} newPe={}",
+                    subscribedCeInstrumentKey, subscribedPeInstrumentKey, newCeKey, newPeKey);
+            return;
+        }
+
+        if (keyChanged(newCeKey, subscribedCeInstrumentKey)) {
+            String oldCeKey = subscribedCeInstrumentKey;
+            subscribeOption(newCeKey, OptionType.CE, strike, expiryDate);
+            subscribedCeInstrumentKey = newCeKey;
+            releaseOldStrategyKey(oldCeKey, OptionType.CE);
+        }
+        if (keyChanged(newPeKey, subscribedPeInstrumentKey)) {
+            String oldPeKey = subscribedPeInstrumentKey;
+            subscribeOption(newPeKey, OptionType.PE, strike, expiryDate);
+            subscribedPeInstrumentKey = newPeKey;
+            releaseOldStrategyKey(oldPeKey, OptionType.PE);
+        }
+        lastAtmResubscribeTime = now;
     }
 
     private void subscribeOption(String instrumentKey, OptionType optionType, BigDecimal strike, LocalDate expiryDate) {
@@ -160,23 +197,27 @@ public class UpstoxOptionChainClient {
                     optionType, strike, expiryDate);
             return;
         }
-        if (optionType == OptionType.CE && instrumentKey.equals(subscribedCeInstrumentKey)) {
-            return;
-        }
-        if (optionType == OptionType.PE && instrumentKey.equals(subscribedPeInstrumentKey)) {
-            return;
-        }
         streamerService.registerMetadata(instrumentKey,
                 new TickMapper.InstrumentMetadata(optionInstrumentName(optionType, strike, expiryDate),
                         marketProperties.symbol(), InstrumentType.OPTION, optionType, strike, expiryDate));
-        streamerService.subscribe(instrumentKey);
-        if (optionType == OptionType.CE) {
-            subscribedCeInstrumentKey = instrumentKey;
-        } else {
-            subscribedPeInstrumentKey = instrumentKey;
-        }
+        subscriptionRegistry.subscribeForPurpose(instrumentKey, SubscriptionPurpose.STRATEGY_WATCHLIST);
         log.info("Subscribed ATM {} option {} strike={} expiryDate={} for market data streaming",
                 optionType, instrumentKey, strike, expiryDate);
+    }
+
+    private void releaseOldStrategyKey(String oldKey, OptionType optionType) {
+        if (oldKey == null || oldKey.isBlank()) {
+            return;
+        }
+        subscriptionRegistry.unsubscribePurpose(oldKey, SubscriptionPurpose.STRATEGY_WATCHLIST);
+        if (subscriptionRegistry.hasPurpose(oldKey, SubscriptionPurpose.ACTIVE_TRADE)) {
+            log.info("Old ATM {} key retained for active trade. instrumentKey={} purposes={}",
+                    optionType, oldKey, subscriptionRegistry.purposes(oldKey));
+        }
+    }
+
+    private static boolean keyChanged(String newKey, String currentKey) {
+        return newKey != null && !newKey.isBlank() && !newKey.equals(currentKey);
     }
 
     private String optionInstrumentName(OptionType optionType, BigDecimal strike, LocalDate expiryDate) {

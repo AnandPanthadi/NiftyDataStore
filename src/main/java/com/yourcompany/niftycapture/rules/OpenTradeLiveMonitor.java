@@ -3,6 +3,8 @@ package com.yourcompany.niftycapture.rules;
 import com.yourcompany.niftycapture.cache.LatestTickStore;
 import com.yourcompany.niftycapture.candle.RollingCandleStore;
 import com.yourcompany.niftycapture.config.MarketDataProperties;
+import com.yourcompany.niftycapture.marketdata.subscription.MarketSubscriptionRegistry;
+import com.yourcompany.niftycapture.marketdata.subscription.SubscriptionPurpose;
 import com.yourcompany.niftycapture.model.Candle1m;
 import com.yourcompany.niftycapture.model.MarketTick;
 import com.yourcompany.niftycapture.notification.TelegramNotificationService;
@@ -28,6 +30,7 @@ public class OpenTradeLiveMonitor {
     private final TradeSignalJournalJdbcRepository signalRepository;
     private final LatestTickStore latestTickStore;
     private final RollingCandleStore candleStore;
+    private final MarketSubscriptionRegistry subscriptionRegistry;
     private final TelegramNotificationService notificationService;
     private final MarketDataProperties marketProperties;
 
@@ -35,12 +38,14 @@ public class OpenTradeLiveMonitor {
             TradeSignalJournalJdbcRepository signalRepository,
             LatestTickStore latestTickStore,
             RollingCandleStore candleStore,
+            MarketSubscriptionRegistry subscriptionRegistry,
             TelegramNotificationService notificationService,
             MarketDataProperties marketProperties
     ) {
         this.signalRepository = signalRepository;
         this.latestTickStore = latestTickStore;
         this.candleStore = candleStore;
+        this.subscriptionRegistry = subscriptionRegistry;
         this.notificationService = notificationService;
         this.marketProperties = marketProperties;
     }
@@ -75,6 +80,14 @@ public class OpenTradeLiveMonitor {
         }
 
         MarketTick tick = tickOptional.get();
+        Instant marketTime = tick.effectiveTime() == null ? monitorTime : tick.effectiveTime();
+        if (marketTime.plusSeconds(marketProperties.feedMaxAgeSeconds()).isBefore(monitorTime)) {
+            signalRepository.markLiveMonitorUnavailable(trade.id(), monitorTime, "STALE_LIVE_TICK");
+            log.warn("Skipping stale live tick for open trade id={} instrumentKey={} marketTime={} monitorTime={}",
+                    trade.id(), trade.instrumentKey(), marketTime, monitorTime);
+            return;
+        }
+
         BigDecimal marketPrice = tick.ltp();
         if (marketPrice == null) {
             signalRepository.markLiveMonitorUnavailable(trade.id(), monitorTime, "PRICE_UNAVAILABLE");
@@ -92,7 +105,6 @@ public class OpenTradeLiveMonitor {
                 ? new TradeExit("TIME_EXIT", marketPrice)
                 : exitFor(trade, marketPrice).orElse(null);
         String monitorStatus = exit == null ? "LIVE" : exit.result();
-        Instant marketTime = tick.effectiveTime() == null ? monitorTime : tick.effectiveTime();
 
         int updated = signalRepository.updateLiveMonitor(
                 trade.id(),
@@ -122,6 +134,7 @@ public class OpenTradeLiveMonitor {
         if (closed > 0) {
             log.info("Closed open trade id={} result={} livePrice={} entry={} pnl={}",
                     trade.id(), result, exitPrice, trade.entryPrice(), realizedPnl);
+            subscriptionRegistry.unsubscribePurpose(trade.instrumentKey(), SubscriptionPurpose.ACTIVE_TRADE);
             notificationService.tradeClosed(trade, exitTime, result, exitPrice, realizedPnl);
         }
     }

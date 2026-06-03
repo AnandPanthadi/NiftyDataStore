@@ -37,6 +37,8 @@ public class TelegramNotificationService {
                 Target 1: %s
                 Target 2: %s
                 Confidence: %s
+                Strategy: %s %s
+                Setup: %s
                 Reason: %s
                 """.formatted(
                 formatTime(signal.signalTime()),
@@ -51,6 +53,9 @@ public class TelegramNotificationService {
                 value(signal.target1()),
                 value(signal.target2()),
                 value(signal.confidence()),
+                value(signal.strategyName()),
+                value(signal.strategyVersion()),
+                value(signal.setupType()),
                 value(signal.reason())
         );
         telegramClient.sendMessage(message);

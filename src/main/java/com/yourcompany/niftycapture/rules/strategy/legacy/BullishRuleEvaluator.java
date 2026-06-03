@@ -1,4 +1,4 @@
-package com.yourcompany.niftycapture.rules;
+package com.yourcompany.niftycapture.rules.strategy.legacy;
 
 import com.yourcompany.niftycapture.config.MarketDataProperties;
 import com.yourcompany.niftycapture.model.DirectionBias;

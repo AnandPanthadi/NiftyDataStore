@@ -20,14 +20,16 @@ import java.util.Optional;
 @Repository
 public class TradeSignalJournalJdbcRepository {
 
+    private static final String DEFAULT_STRATEGY_NAME = "legacy-vwap-oi";
+
     private static final String INSERT_SQL = """
             INSERT INTO trade_signal_journal (
                 signal_time, symbol, direction, option_type, instrument_key, instrument_name, strike, expiry_date,
-                entry_price, stop_loss, target_1, target_2, confidence, reason,
+                entry_price, stop_loss, target_1, target_2, confidence, strategy_name, strategy_version, setup_type, reason,
                 passed_rules, failed_rules, snapshot_time, result
             ) VALUES (
                 :signalTime, :symbol, :direction, :optionType, :instrumentKey, :instrumentName, :strike, :expiryDate,
-                :entryPrice, :stopLoss, :target1, :target2, :confidence, :reason,
+                :entryPrice, :stopLoss, :target1, :target2, :confidence, :strategyName, :strategyVersion, :setupType, :reason,
                 :passedRules, :failedRules, :snapshotTime, 'OPEN'
             )
             """;
@@ -55,6 +57,9 @@ public class TradeSignalJournalJdbcRepository {
                 .addValue("target1", signal.target1())
                 .addValue("target2", signal.target2())
                 .addValue("confidence", signal.confidence())
+                .addValue("strategyName", signal.strategyName())
+                .addValue("strategyVersion", signal.strategyVersion())
+                .addValue("setupType", signal.setupType())
                 .addValue("reason", signal.reason())
                 .addValue("passedRules", jsonb(signal.passedRules()))
                 .addValue("failedRules", jsonb(signal.failedRules()))
@@ -64,7 +69,8 @@ public class TradeSignalJournalJdbcRepository {
 
     public Optional<OpenTrade> findOpenTrade(String symbol) {
         return jdbcTemplate.query("""
-                SELECT id, signal_time, symbol, direction, option_type, instrument_key, instrument_name, strike, expiry_date,
+                SELECT id, signal_time, symbol, COALESCE(strategy_name, :defaultStrategyName) AS strategy_name,
+                       direction, option_type, instrument_key, instrument_name, strike, expiry_date,
                        entry_price, stop_loss, target_1, target_2,
                        max_favorable_price, max_adverse_price,
                        last_market_price, last_market_time
@@ -73,19 +79,41 @@ public class TradeSignalJournalJdbcRepository {
                   AND result = 'OPEN'
                 ORDER BY signal_time DESC
                 LIMIT 1
-                """, new MapSqlParameterSource("symbol", symbol), this::mapOpenTrade).stream().findFirst();
+                """, new MapSqlParameterSource()
+                .addValue("symbol", symbol)
+                .addValue("defaultStrategyName", DEFAULT_STRATEGY_NAME), this::mapOpenTrade).stream().findFirst();
+    }
+
+    public Optional<OpenTrade> findOpenTrade(String symbol, String strategyName) {
+        return jdbcTemplate.query("""
+                SELECT id, signal_time, symbol, COALESCE(strategy_name, :defaultStrategyName) AS strategy_name,
+                       direction, option_type, instrument_key, instrument_name, strike, expiry_date,
+                       entry_price, stop_loss, target_1, target_2,
+                       max_favorable_price, max_adverse_price,
+                       last_market_price, last_market_time
+                FROM trade_signal_journal
+                WHERE symbol = :symbol
+                  AND COALESCE(strategy_name, :defaultStrategyName) = :strategyName
+                  AND result = 'OPEN'
+                ORDER BY signal_time DESC
+                LIMIT 1
+                """, new MapSqlParameterSource()
+                .addValue("symbol", symbol)
+                .addValue("strategyName", strategyName)
+                .addValue("defaultStrategyName", DEFAULT_STRATEGY_NAME), this::mapOpenTrade).stream().findFirst();
     }
 
     public List<OpenTrade> findOpenTrades() {
         return jdbcTemplate.query("""
-                SELECT id, signal_time, symbol, direction, option_type, instrument_key, instrument_name, strike, expiry_date,
+                SELECT id, signal_time, symbol, COALESCE(strategy_name, :defaultStrategyName) AS strategy_name,
+                       direction, option_type, instrument_key, instrument_name, strike, expiry_date,
                        entry_price, stop_loss, target_1, target_2,
                        max_favorable_price, max_adverse_price,
                        last_market_price, last_market_time
                 FROM trade_signal_journal
                 WHERE result = 'OPEN'
                 ORDER BY signal_time
-                """, this::mapOpenTrade);
+                """, new MapSqlParameterSource("defaultStrategyName", DEFAULT_STRATEGY_NAME), this::mapOpenTrade);
     }
 
     public int closeTrade(long id, Instant exitTime, String result, java.math.BigDecimal exitPrice, java.math.BigDecimal pnl) {
@@ -169,6 +197,12 @@ public class TradeSignalJournalJdbcRepository {
 
     public boolean sameDirectionCooldownActive(String symbol, com.yourcompany.niftycapture.model.DirectionBias direction,
                                                Instant signalTime, Duration cooldown) {
+        return sameDirectionCooldownActive(symbol, DEFAULT_STRATEGY_NAME, direction, signalTime, cooldown);
+    }
+
+    public boolean sameDirectionCooldownActive(String symbol, String strategyName,
+                                               com.yourcompany.niftycapture.model.DirectionBias direction,
+                                               Instant signalTime, Duration cooldown) {
         if (cooldown == null || cooldown.isZero() || cooldown.isNegative()) {
             return false;
         }
@@ -176,12 +210,15 @@ public class TradeSignalJournalJdbcRepository {
                 SELECT count(*)
                 FROM trade_signal_journal
                 WHERE symbol = :symbol
+                  AND COALESCE(strategy_name, :defaultStrategyName) = :strategyName
                   AND direction = :direction
                   AND result <> 'OPEN'
                   AND COALESCE(exit_time, signal_time) > :cooldownStart
                   AND COALESCE(exit_time, signal_time) <= :signalTime
                 """, new MapSqlParameterSource()
                 .addValue("symbol", symbol)
+                .addValue("strategyName", strategyName)
+                .addValue("defaultStrategyName", DEFAULT_STRATEGY_NAME)
                 .addValue("direction", name(direction))
                 .addValue("cooldownStart", timestamp(signalTime.minus(cooldown)))
                 .addValue("signalTime", timestamp(signalTime)), Integer.class);
@@ -216,6 +253,7 @@ public class TradeSignalJournalJdbcRepository {
                 rs.getLong("id"),
                 rs.getTimestamp("signal_time").toInstant(),
                 rs.getString("symbol"),
+                rs.getString("strategy_name"),
                 com.yourcompany.niftycapture.model.DirectionBias.valueOf(rs.getString("direction")),
                 com.yourcompany.niftycapture.model.OptionType.valueOf(rs.getString("option_type")),
                 rs.getString("instrument_key"),
@@ -237,6 +275,7 @@ public class TradeSignalJournalJdbcRepository {
             long id,
             Instant signalTime,
             String symbol,
+            String strategyName,
             com.yourcompany.niftycapture.model.DirectionBias direction,
             com.yourcompany.niftycapture.model.OptionType optionType,
             String instrumentKey,

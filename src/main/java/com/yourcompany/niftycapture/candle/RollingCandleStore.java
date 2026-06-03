@@ -5,7 +5,9 @@ import com.yourcompany.niftycapture.model.InstrumentType;
 import com.yourcompany.niftycapture.model.OptionType;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -46,6 +48,19 @@ public class RollingCandleStore {
                 .flatMap(List::stream)
                 .filter(c -> c.instrumentType() == type)
                 .filter(c -> optionType == null || c.optionType() == optionType)
+                .max(Comparator.comparing(Candle1m::time));
+    }
+
+    public Optional<Candle1m> latestOption(BigDecimal strike, OptionType optionType, LocalDate expiryDate) {
+        if (strike == null || optionType == null) {
+            return Optional.empty();
+        }
+        return candlesByInstrument.values().stream()
+                .flatMap(List::stream)
+                .filter(c -> c.instrumentType() == InstrumentType.OPTION)
+                .filter(c -> c.optionType() == optionType)
+                .filter(c -> c.strike() != null && c.strike().compareTo(strike) == 0)
+                .filter(c -> expiryDate == null || expiryDate.equals(c.expiryDate()))
                 .max(Comparator.comparing(Candle1m::time));
     }
 

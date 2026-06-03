@@ -10,6 +10,7 @@ import com.yourcompany.niftycapture.cache.LiveMarketCache;
 import com.yourcompany.niftycapture.candle.CandleBuilder;
 import com.yourcompany.niftycapture.config.MarketDataProperties;
 import com.yourcompany.niftycapture.config.UpstoxProperties;
+import com.yourcompany.niftycapture.marketdata.MarketSessionService;
 import com.yourcompany.niftycapture.mapper.TickMapper;
 import com.yourcompany.niftycapture.model.InstrumentType;
 import jakarta.annotation.PreDestroy;
@@ -19,10 +20,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.ZonedDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -36,6 +34,7 @@ public class UpstoxMarketDataStreamerService {
 
     private final MarketDataProperties marketProperties;
     private final UpstoxProperties upstoxProperties;
+    private final MarketSessionService marketSessionService;
     private final UpstoxInstrumentClient instrumentClient;
     private final UpstoxSubscriptionManager subscriptionManager;
     private final TickMapper tickMapper;
@@ -49,6 +48,7 @@ public class UpstoxMarketDataStreamerService {
     public UpstoxMarketDataStreamerService(
             MarketDataProperties marketProperties,
             UpstoxProperties upstoxProperties,
+            MarketSessionService marketSessionService,
             UpstoxInstrumentClient instrumentClient,
             UpstoxSubscriptionManager subscriptionManager,
             TickMapper tickMapper,
@@ -58,6 +58,7 @@ public class UpstoxMarketDataStreamerService {
     ) {
         this.marketProperties = marketProperties;
         this.upstoxProperties = upstoxProperties;
+        this.marketSessionService = marketSessionService;
         this.instrumentClient = instrumentClient;
         this.subscriptionManager = subscriptionManager;
         this.tickMapper = tickMapper;
@@ -81,8 +82,8 @@ public class UpstoxMarketDataStreamerService {
             log.warn("Upstox streamer not started because access token is blank");
             return;
         }
-        if (!tradingSessionOpenNow()) {
-            log.info("Upstox streamer not started because market is outside trading hours: {}", tradingWindowDescription());
+        if (!marketSessionService.tradingSessionOpenNow()) {
+            log.info("Upstox streamer not started because market is outside trading hours: {}", marketSessionService.tradingWindowDescription());
             return;
         }
         if (streamer != null) {
@@ -152,8 +153,8 @@ public class UpstoxMarketDataStreamerService {
     public Map<String, Object> status() {
         Map<String, Object> status = new LinkedHashMap<>();
         status.put("streamerStarted", streamer != null);
-        status.put("tradingSessionOpen", tradingSessionOpenNow());
-        status.put("tradingWindow", tradingWindowDescription());
+        status.put("tradingSessionOpen", marketSessionService.tradingSessionOpenNow());
+        status.put("tradingWindow", marketSessionService.tradingWindowDescription());
         status.put("subscriptions", subscriptionManager.subscriptions());
         status.put("metadataKeys", metadataByInstrumentKey.keySet());
         status.put("registeredFutureInstrumentKey", registeredFutureInstrumentKey);
@@ -207,12 +208,12 @@ public class UpstoxMarketDataStreamerService {
         if (!marketProperties.autoStartStreamer() || !upstoxProperties.hasAccessToken()) {
             return;
         }
-        if (tradingSessionOpenNow()) {
+        if (marketSessionService.tradingSessionOpenNow()) {
             discoverAndRegisterNearestNiftyFuture();
             start();
             return;
         }
-        stop("outside trading hours " + tradingWindowDescription());
+        stop("outside trading hours " + marketSessionService.tradingWindowDescription());
     }
 
     private void discoverAndRegisterNearestNiftyFuture() {
@@ -234,23 +235,4 @@ public class UpstoxMarketDataStreamerService {
                 future.instrumentKey(), future.instrumentName(), expiryDate);
     }
 
-    private boolean tradingSessionOpenNow() {
-        ZonedDateTime now = ZonedDateTime.now(marketProperties.zoneId());
-        DayOfWeek day = now.getDayOfWeek();
-        if (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY) {
-            return false;
-        }
-        LocalTime currentTime = now.toLocalTime();
-        LocalTime openTime = marketProperties.marketOpenTime();
-        LocalTime closeTime = marketProperties.marketCloseTime();
-        return !currentTime.isBefore(openTime) && currentTime.isBefore(closeTime);
-    }
-
-    private String tradingWindowDescription() {
-        return "%s-%s %s Monday-Friday".formatted(
-                marketProperties.marketOpenTime(),
-                marketProperties.marketCloseTime(),
-                marketProperties.zoneId()
-        );
-    }
 }

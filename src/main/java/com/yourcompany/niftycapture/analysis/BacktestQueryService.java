@@ -19,6 +19,7 @@ public class BacktestQueryService {
         return jdbcTemplate.queryForList("""
                 SELECT signal_time, symbol, direction, option_type, instrument_key, instrument_name,
                        strike, entry_price, confidence,
+                       strategy_name, strategy_version, setup_type,
                        reason, result,
                        last_market_price, last_market_time, last_monitor_time,
                        unrealized_pnl, unrealized_pnl_pct,

@@ -47,6 +47,20 @@ market:
   option-vwap-lookback-minutes: 10
   option-chain-max-age-seconds: 60
   feed-max-age-seconds: 15
+  atm-resubscribe-min-seconds: 30
+  min-future-vwap-distance-pct: 0.03
+  min-option-vwap-distance-pct: 0.10
+  min-future-vwap-slope-pct: 0.03
+  min-option-vwap-slope-pct: 0.08
+  min-option-depth-qty5: 5000
+  min-future-depth-qty5: 10000
+  min-selected-option-tbq-tsq-ratio: 1.10
+  max-opposite-option-tbq-tsq-ratio: 1.25
+  min-option-risk-pct: 0.10
+  max-option-risk-pct: 0.18
+  max-option-risk-points: 15
+  target1-r-multiplier: 1.20
+  target2-r-multiplier: 2.00
   signal-cooldown-minutes: 5
   market-open-time: "09:15"
   market-close-time: "15:30"

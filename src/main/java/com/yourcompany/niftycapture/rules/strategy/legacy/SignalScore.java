@@ -1,4 +1,4 @@
-package com.yourcompany.niftycapture.rules;
+package com.yourcompany.niftycapture.rules.strategy.legacy;
 
 import java.math.BigDecimal;
 import java.util.List;

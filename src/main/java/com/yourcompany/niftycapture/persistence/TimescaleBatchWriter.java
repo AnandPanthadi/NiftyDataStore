@@ -52,8 +52,8 @@ public class TimescaleBatchWriter {
 
     public void writeSignal(TradeSignal signal) {
         signalRepository.insert(signal);
-        log.info("Persisted trade signal time={} symbol={} direction={} instrumentKey={}",
-                signal.signalTime(), signal.symbol(), signal.direction(), signal.instrumentKey());
+        log.info("Persisted trade signal time={} symbol={} strategy={} direction={} instrumentKey={}",
+                signal.signalTime(), signal.symbol(), signal.strategyName(), signal.direction(), signal.instrumentKey());
         notificationService.tradeSignalCreated(signal);
     }
 }

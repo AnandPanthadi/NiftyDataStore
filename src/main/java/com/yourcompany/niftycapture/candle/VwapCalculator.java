@@ -46,6 +46,20 @@ public class VwapCalculator {
         return last.subtract(first);
     }
 
+    public BigDecimal slopePct(List<Candle1m> candles) {
+        if (candles.size() < 2) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal first = referencePrice(candles.getFirst());
+        BigDecimal last = referencePrice(candles.getLast());
+        if (first == null || last == null || first.signum() == 0) {
+            return BigDecimal.ZERO;
+        }
+        return last.subtract(first)
+                .multiply(BigDecimal.valueOf(100), MC)
+                .divide(first.abs(), MC);
+    }
+
     private static BigDecimal referencePrice(Candle1m candle) {
         if (candle.vwap() != null) {
             return candle.vwap();

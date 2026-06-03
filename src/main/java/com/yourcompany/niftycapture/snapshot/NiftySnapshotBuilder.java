@@ -12,6 +12,7 @@ import com.yourcompany.niftycapture.model.MarketRegime;
 import com.yourcompany.niftycapture.model.NiftyMarketSnapshot;
 import com.yourcompany.niftycapture.model.OptionChainSnapshot;
 import com.yourcompany.niftycapture.model.OptionType;
+import com.yourcompany.niftycapture.rules.NearAtmOiBiasEvaluator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -36,6 +37,7 @@ public class NiftySnapshotBuilder {
     private final VwapCalculator vwapCalculator;
     private final AtmOptionSelector atmOptionSelector;
     private final MarketRegimeClassifier marketRegimeClassifier;
+    private final NearAtmOiBiasEvaluator nearAtmOiBiasEvaluator;
 
     public NiftySnapshotBuilder(
             MarketDataProperties properties,
@@ -44,7 +46,8 @@ public class NiftySnapshotBuilder {
             IndicatorCalculator indicatorCalculator,
             VwapCalculator vwapCalculator,
             AtmOptionSelector atmOptionSelector,
-            MarketRegimeClassifier marketRegimeClassifier
+            MarketRegimeClassifier marketRegimeClassifier,
+            NearAtmOiBiasEvaluator nearAtmOiBiasEvaluator
     ) {
         this.properties = properties;
         this.candleStore = candleStore;
@@ -53,21 +56,25 @@ public class NiftySnapshotBuilder {
         this.vwapCalculator = vwapCalculator;
         this.atmOptionSelector = atmOptionSelector;
         this.marketRegimeClassifier = marketRegimeClassifier;
+        this.nearAtmOiBiasEvaluator = nearAtmOiBiasEvaluator;
     }
 
     public Optional<NiftyMarketSnapshot> build(String symbol) {
         Optional<Candle1m> spotOptional = candleStore.latestByType(InstrumentType.INDEX, null);
         Optional<Candle1m> futureOptional = candleStore.latestByType(InstrumentType.FUTURE, null);
-        Optional<Candle1m> ceOptional = candleStore.latestByType(InstrumentType.OPTION, OptionType.CE);
-        Optional<Candle1m> peOptional = candleStore.latestByType(InstrumentType.OPTION, OptionType.PE);
         if (spotOptional.isEmpty() || futureOptional.isEmpty()) {
-            log.warn("Cannot build NIFTY snapshot. spotPresent={} futurePresent={} cePresent={} pePresent={}",
-                    spotOptional.isPresent(), futureOptional.isPresent(), ceOptional.isPresent(), peOptional.isPresent());
+            log.warn("Cannot build NIFTY snapshot. spotPresent={} futurePresent={}",
+                    spotOptional.isPresent(), futureOptional.isPresent());
             return Optional.empty();
         }
 
         Candle1m spot = spotOptional.get();
         Candle1m future = futureOptional.get();
+        BigDecimal atmStrike = BigDecimal.valueOf(atmOptionSelector.calculateAtmStrike(spot.close(), properties.strikeStep()));
+        OptionChainSnapshot optionChain = marketCache.latestOptionChainSnapshot().orElse(null);
+        LocalDate optionExpiry = optionChain == null ? properties.optionExpiryDate() : optionChain.expiryDate();
+        Optional<Candle1m> ceOptional = candleStore.latestOption(atmStrike, OptionType.CE, optionExpiry);
+        Optional<Candle1m> peOptional = candleStore.latestOption(atmStrike, OptionType.PE, optionExpiry);
         Candle1m ce = ceOptional.orElse(null);
         Candle1m pe = peOptional.orElse(null);
         List<Candle1m> spotHistory = candleStore.recent(spot.instrumentKey(), Math.max(210, properties.breakoutLookbackCandles() + 1));
@@ -95,25 +102,24 @@ public class NiftySnapshotBuilder {
         BigDecimal futureVwapSlope = vwapCalculator.slope(futureVwapHistory);
         BigDecimal ceVwapSlope = vwapCalculator.slope(ceVwapHistory);
         BigDecimal peVwapSlope = vwapCalculator.slope(peVwapHistory);
-        OptionChainSnapshot optionChain = marketCache.latestOptionChainSnapshot().orElse(null);
         log.info("Building NIFTY snapshot using spotKey={} spotTime={} spotClose={} futureKey={} futureTime={} futureClose={} "
-                        + "spotHistory={} futureVwapHistory={} cePresent={} pePresent={} optionChainPresent={}",
+                        + "atmStrike={} optionExpiry={} spotHistory={} futureVwapHistory={} ceKey={} peKey={} optionChainPresent={}",
                 spot.instrumentKey(), spot.time(), spot.close(), future.instrumentKey(), future.time(), future.close(),
-                spotHistory.size(), futureVwapHistory.size(), ce != null, pe != null, optionChain != null);
+                atmStrike, optionExpiry, spotHistory.size(), futureVwapHistory.size(),
+                ce == null ? null : ce.instrumentKey(), pe == null ? null : pe.instrumentKey(), optionChain != null);
 
         MarketRegime regime = marketRegimeClassifier.classify(spot, future, ema20, ema50, futureVwapSlope);
         DirectionBias futureOrderflowBias = futureOrderflowBias(future);
         String volatilityRegime = volatilityRegime(ce, pe);
         DirectionBias vwapBias = vwapBias(future, futureVwapSlope);
         DirectionBias optionPremiumBias = optionPremiumBias(ce, pe, ceVwapSlope, peVwapSlope);
-        DirectionBias oiBias = oiBias(optionChain);
+        DirectionBias oiBias = nearAtmOiBiasEvaluator.evaluate(optionChain, atmStrike);
         DirectionBias liquidityBias = liquidityBias(future, ce, pe);
         BigDecimal bullishScore = score(DirectionBias.BULLISH, vwapBias, optionPremiumBias, oiBias, liquidityBias);
         BigDecimal bearishScore = score(DirectionBias.BEARISH, vwapBias, optionPremiumBias, oiBias, liquidityBias);
         DirectionBias finalBias = bullishScore.compareTo(BigDecimal.valueOf(75)) >= 0 ? DirectionBias.BULLISH
                 : bearishScore.compareTo(BigDecimal.valueOf(75)) >= 0 ? DirectionBias.BEARISH : DirectionBias.NO_TRADE;
 
-        BigDecimal atmStrike = BigDecimal.valueOf(atmOptionSelector.calculateAtmStrike(spot.close(), properties.strikeStep()));
         return Optional.of(new NiftyMarketSnapshot(
                 spot.time(), symbol, future.expiryDate(), optionChain == null ? null : optionChain.expiryDate(), atmStrike, spot, future, ce, pe,
                 ema20, ema50, ema200, rsi, trend(spot, ema20, ema50),
