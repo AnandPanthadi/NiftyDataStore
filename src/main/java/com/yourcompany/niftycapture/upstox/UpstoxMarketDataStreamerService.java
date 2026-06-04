@@ -13,6 +13,7 @@ import com.yourcompany.niftycapture.config.UpstoxProperties;
 import com.yourcompany.niftycapture.marketdata.MarketSessionService;
 import com.yourcompany.niftycapture.mapper.TickMapper;
 import com.yourcompany.niftycapture.model.InstrumentType;
+import com.yourcompany.niftycapture.model.MarketTick;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
@@ -20,6 +21,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -159,6 +162,22 @@ public class UpstoxMarketDataStreamerService {
         status.put("metadataKeys", metadataByInstrumentKey.keySet());
         status.put("registeredFutureInstrumentKey", registeredFutureInstrumentKey);
         status.put("latestTickKeys", liveMarketCache.latestTicks().stream().map(tick -> tick.instrumentKey()).toList());
+        status.put("latestTicks", liveMarketCache.latestTicks().stream().map(this::tickStatus).toList());
+        return status;
+    }
+
+    private Map<String, Object> tickStatus(MarketTick tick) {
+        Map<String, Object> status = new LinkedHashMap<>();
+        status.put("instrumentKey", tick.instrumentKey());
+        status.put("instrumentName", tick.instrumentName());
+        status.put("type", tick.instrumentType());
+        status.put("optionType", tick.optionType());
+        status.put("strike", tick.strike());
+        status.put("expiryDate", tick.expiryDate());
+        status.put("ltp", tick.ltp());
+        status.put("exchangeTime", tick.exchangeTime());
+        status.put("receivedTime", tick.receivedTime());
+        status.put("receivedAgeSeconds", tick.receivedTime() == null ? null : Duration.between(tick.receivedTime(), Instant.now()).toSeconds());
         return status;
     }
 

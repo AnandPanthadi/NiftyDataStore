@@ -25,6 +25,8 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -34,6 +36,8 @@ public class RuleSignalEngine {
 
     private static final Logger log = LoggerFactory.getLogger(RuleSignalEngine.class);
     private static final MathContext MC = MathContext.DECIMAL64;
+    private static final String SNAPSHOT_PATTERN_STRATEGY = "snapshot-pattern-v1";
+    private static final Duration SNAPSHOT_PATTERN_MAX_HOLD = Duration.ofMinutes(15);
 
     private final MarketDataProperties properties;
     private final LiquidityRuleEvaluator liquidityRuleEvaluator;
@@ -94,7 +98,7 @@ public class RuleSignalEngine {
                     .map(StrategyEvaluation::candidate)
                     .findFirst();
             if (candidate.isPresent()) {
-                signalIfCooldownAllows(signal(snapshot, strategy, candidate.get()))
+                signalIfCooldownAllows(signal(snapshot, strategy, candidate.get()), signals)
                         .ifPresent(signals::add);
             }
         }
@@ -113,19 +117,38 @@ public class RuleSignalEngine {
             return Optional.empty();
         }
         TradeExit exit = exitFor(trade, candle).orElse(null);
-        if (exit == null) {
+        if (exit != null) {
+            BigDecimal pnl = exit.price().subtract(trade.entryPrice());
+            int updated = signalRepository.closeTrade(trade.id(), candle.time(), exit.result(), exit.price(), pnl);
+            if (updated > 0) {
+                log.info("Closed trade id={} result={} exitTime={} exitPrice={} pnl={}",
+                        trade.id(), exit.result(), candle.time(), exit.price(), pnl);
+                subscriptionRegistry.unsubscribePurpose(trade.instrumentKey(), SubscriptionPurpose.ACTIVE_TRADE);
+                notificationService.tradeClosed(trade, candle.time(), exit.result(), exit.price(), pnl);
+                return Optional.of(exit);
+            }
             return Optional.empty();
         }
-        BigDecimal pnl = exit.price().subtract(trade.entryPrice());
-        int updated = signalRepository.closeTrade(trade.id(), candle.time(), exit.result(), exit.price(), pnl);
-        if (updated > 0) {
-            log.info("Closed trade id={} result={} exitTime={} exitPrice={} pnl={}",
-                    trade.id(), exit.result(), candle.time(), exit.price(), pnl);
-            subscriptionRegistry.unsubscribePurpose(trade.instrumentKey(), SubscriptionPurpose.ACTIVE_TRADE);
-            notificationService.tradeClosed(trade, candle.time(), exit.result(), exit.price(), pnl);
-            return Optional.of(exit);
+        if (snapshotPatternTimeExitDue(trade, candle.time()) && candle.close() != null) {
+            TradeExit timeExit = new TradeExit("TIME_EXIT_15M", candle.close());
+            BigDecimal pnl = timeExit.price().subtract(trade.entryPrice());
+            int updated = signalRepository.closeTrade(trade.id(), candle.time(), timeExit.result(), timeExit.price(), pnl);
+            if (updated > 0) {
+                log.info("Closed trade id={} result={} exitTime={} exitPrice={} pnl={}",
+                        trade.id(), timeExit.result(), candle.time(), timeExit.price(), pnl);
+                subscriptionRegistry.unsubscribePurpose(trade.instrumentKey(), SubscriptionPurpose.ACTIVE_TRADE);
+                notificationService.tradeClosed(trade, candle.time(), timeExit.result(), timeExit.price(), pnl);
+                return Optional.of(timeExit);
+            }
+            return Optional.empty();
         }
         return Optional.empty();
+    }
+
+    private static boolean snapshotPatternTimeExitDue(TradeSignalJournalJdbcRepository.OpenTrade trade, Instant now) {
+        return SNAPSHOT_PATTERN_STRATEGY.equals(trade.strategyName())
+                && trade.signalTime() != null
+                && !now.isBefore(trade.signalTime().plus(SNAPSHOT_PATTERN_MAX_HOLD));
     }
 
     private static Optional<TradeExit> exitFor(TradeSignalJournalJdbcRepository.OpenTrade trade, Candle1m candle) {
@@ -141,15 +164,51 @@ public class RuleSignalEngine {
         return Optional.empty();
     }
 
-    private Optional<TradeSignal> signalIfCooldownAllows(TradeSignal signal) {
+    private Optional<TradeSignal> signalIfCooldownAllows(TradeSignal signal, List<TradeSignal> pendingSignals) {
+        if (newEntriesBlocked(signal.signalTime())) {
+            log.info("Skipping strategy={} {} signal at {} because new entries are blocked at or after force exit time {}",
+                    signal.strategyName(), signal.direction(), signal.signalTime(), properties.forceExitTime());
+            return Optional.empty();
+        }
         Duration cooldown = Duration.ofMinutes(properties.signalCooldownMinutes());
         if (signalRepository.sameDirectionCooldownActive(signal.symbol(), signal.strategyName(), signal.direction(), signal.signalTime(), cooldown)) {
             log.info("Skipping strategy={} {} signal at {} because same-direction cooldown is active for {} minutes",
                     signal.strategyName(), signal.direction(), signal.signalTime(), properties.signalCooldownMinutes());
             return Optional.empty();
         }
+        if (signal.optionType() == OptionType.PE
+                && samePendingPeStrikeDirection(signal, pendingSignals)) {
+            log.info("Skipping strategy={} {} {} signal at {} because same-snapshot PE direction already exists. strike={}",
+                    signal.strategyName(), signal.direction(), signal.optionType(), signal.signalTime(), signal.strike());
+            return Optional.empty();
+        }
+        if (signal.optionType() == OptionType.PE
+                && signalRepository.sameStrikeDirectionRecentlyOpened(signal.symbol(), signal.direction(), signal.optionType(), signal.strike(),
+                signal.signalTime(), Duration.ofMinutes(10))) {
+            log.info("Skipping strategy={} {} {} signal at {} because same-strike PE direction was opened in the last 10 minutes. strike={}",
+                    signal.strategyName(), signal.direction(), signal.optionType(), signal.signalTime(), signal.strike());
+            return Optional.empty();
+        }
         subscriptionRegistry.subscribeForPurpose(signal.instrumentKey(), SubscriptionPurpose.ACTIVE_TRADE);
         return Optional.of(signal);
+    }
+
+    private static boolean samePendingPeStrikeDirection(TradeSignal signal, List<TradeSignal> pendingSignals) {
+        return pendingSignals.stream().anyMatch(existing ->
+                existing.optionType() == OptionType.PE
+                        && existing.direction() == signal.direction()
+                        && existing.strike() != null
+                        && signal.strike() != null
+                        && existing.strike().compareTo(signal.strike()) == 0);
+    }
+
+    private boolean newEntriesBlocked(Instant signalTime) {
+        LocalTime forceExitTime = properties.forceExitTime();
+        if (signalTime == null || forceExitTime == null) {
+            return false;
+        }
+        LocalTime signalLocalTime = ZonedDateTime.ofInstant(signalTime, properties.zoneId()).toLocalTime();
+        return !signalLocalTime.isBefore(forceExitTime);
     }
 
     private List<String> noTradeFilters(NiftyMarketSnapshot s) {
@@ -178,9 +237,15 @@ public class RuleSignalEngine {
         if (candle == null || candle.time() == null) {
             return false;
         }
-        boolean fresh = !candle.time().plusSeconds(properties.feedMaxAgeSeconds()).isBefore(Instant.now());
+        Instant now = Instant.now();
+        Duration candleInterval = properties.candleInterval() == null ? Duration.ofMinutes(1) : properties.candleInterval();
+        Instant freshUntil = candle.time()
+                .plus(candleInterval)
+                .plusSeconds(properties.feedMaxAgeSeconds());
+        boolean fresh = !freshUntil.isBefore(now);
         if (!fresh) {
-            log.info("{} candle stale. candleTime={} maxAgeSeconds={}", label, candle.time(), properties.feedMaxAgeSeconds());
+            log.info("{} candle stale. candleTime={} candleInterval={} freshUntil={} now={} maxAgeSeconds={}",
+                    label, candle.time(), candleInterval, freshUntil, now, properties.feedMaxAgeSeconds());
         }
         return fresh;
     }
@@ -201,8 +266,11 @@ public class RuleSignalEngine {
         Candle1m option = candidate.option();
         BigDecimal entry = option.close();
         RiskTargetCalculator.RiskTargets targets = riskTargetCalculator.calculate(option, candleStore.recent(option.instrumentKey(), 10));
+        BigDecimal stopLoss = candidate.stopLossOverride() == null ? targets.stopLoss() : candidate.stopLossOverride();
+        BigDecimal target1 = candidate.target1Override() == null ? targets.target1() : candidate.target1Override();
+        BigDecimal target2 = candidate.target2Override() == null ? targets.target2() : candidate.target2Override();
         return new TradeSignal(s.time(), s.symbol(), candidate.direction(), candidate.optionType(), option.instrumentKey(), option.instrumentName(), option.strike(), option.expiryDate(),
-                entry, targets.stopLoss(), targets.target1(), targets.target2(), candidate.confidence(), strategy.name(), strategy.version(), candidate.setupType(), candidate.reason(),
+                entry, stopLoss, target1, target2, candidate.confidence(), strategy.name(), strategy.version(), candidate.setupType(), candidate.reason(),
                 candidate.passedRules(), candidate.failedRules(), s.time());
     }
 

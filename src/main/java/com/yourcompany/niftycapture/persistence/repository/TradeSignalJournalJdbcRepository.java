@@ -225,6 +225,36 @@ public class TradeSignalJournalJdbcRepository {
         return count != null && count > 0;
     }
 
+    public boolean sameStrikeDirectionRecentlyOpened(
+            String symbol,
+            com.yourcompany.niftycapture.model.DirectionBias direction,
+            com.yourcompany.niftycapture.model.OptionType optionType,
+            java.math.BigDecimal strike,
+            Instant signalTime,
+            Duration lookback
+    ) {
+        if (lookback == null || lookback.isZero() || lookback.isNegative() || strike == null) {
+            return false;
+        }
+        Integer count = jdbcTemplate.queryForObject("""
+                SELECT count(*)
+                FROM trade_signal_journal
+                WHERE symbol = :symbol
+                  AND direction = :direction
+                  AND option_type = :optionType
+                  AND strike = :strike
+                  AND signal_time > :lookbackStart
+                  AND signal_time <= :signalTime
+                """, new MapSqlParameterSource()
+                .addValue("symbol", symbol)
+                .addValue("direction", name(direction))
+                .addValue("optionType", name(optionType))
+                .addValue("strike", strike)
+                .addValue("lookbackStart", timestamp(signalTime.minus(lookback)))
+                .addValue("signalTime", timestamp(signalTime)), Integer.class);
+        return count != null && count > 0;
+    }
+
     private PGobject jsonb(Object value) {
         try {
             PGobject object = new PGobject();

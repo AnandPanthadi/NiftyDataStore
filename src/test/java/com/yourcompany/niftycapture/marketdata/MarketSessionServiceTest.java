@@ -61,6 +61,9 @@ class MarketSessionServiceTest {
                 LocalTime.of(9, 15),
                 LocalTime.of(15, 30),
                 LocalTime.of(15, 20),
+                true,
+                1,
+                30,
                 true
         );
     }

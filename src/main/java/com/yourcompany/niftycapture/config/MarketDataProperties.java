@@ -52,6 +52,9 @@ public record MarketDataProperties(
         LocalTime marketOpenTime,
         LocalTime marketCloseTime,
         LocalTime forceExitTime,
+        boolean optionDataCaptureEnabled,
+        @Min(0) int optionDataCaptureStrikeRange,
+        @Min(1) int optionDataCaptureRetentionMinutes,
         boolean autoStartStreamer
 ) {
 }

@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -26,6 +27,15 @@ import java.util.Optional;
 public class VwapMomentumBreakoutStrategy implements TradingStrategy {
 
     private static final BigDecimal APPROVAL_THRESHOLD = BigDecimal.valueOf(75);
+    private static final BigDecimal PE_MIN_VOLUME = BigDecimal.valueOf(1_000_000);
+    private static final BigDecimal PE_MIN_TBQ_TSQ_RATIO = BigDecimal.valueOf(15);
+    private static final BigDecimal PE_MAX_FUTURE_TBQ_TSQ_RATIO = BigDecimal.valueOf(0.5);
+    private static final BigDecimal LATE_PE_MIN_VOLUME = BigDecimal.valueOf(2_000_000);
+    private static final BigDecimal LATE_PE_MIN_TBQ_TSQ_RATIO = BigDecimal.valueOf(18);
+    private static final BigDecimal LATE_PE_MAX_FUTURE_TBQ_TSQ_RATIO = BigDecimal.valueOf(0.4);
+    private static final BigDecimal LATE_PE_MAX_FUTURE_VWAP_SLOPE = BigDecimal.valueOf(-50);
+    private static final LocalTime LATE_PE_START_TIME = LocalTime.NOON;
+    private static final LocalTime PE_CUTOFF_TIME = LocalTime.of(14, 30);
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
     private static final MathContext MC = MathContext.DECIMAL64;
 
@@ -113,6 +123,9 @@ public class VwapMomentumBreakoutStrategy implements TradingStrategy {
             score += add(liquidityOk(snapshot, option, snapshot.ce(), DirectionBias.BEARISH), 10, "PE liquidity/orderflow supportive", passed, failed);
             score += add(rsiBearish(snapshot.spotRsi()), 10, "RSI bearish but not overextended", passed, failed);
             score += add(optionOiVolumeOk(option), 10, "PE volume and OI minimum passed", passed, failed);
+            if (!peHardFiltersOk(snapshot, option, passed, failed)) {
+                score = 0;
+            }
         }
         return new Score(BigDecimal.valueOf(score), passed, failed);
     }
@@ -242,6 +255,96 @@ public class VwapMomentumBreakoutStrategy implements TradingStrategy {
                 && option.volume() >= properties.minOptionVolume()
                 && option.oi() != null
                 && option.oi() >= properties.minOptionOi();
+    }
+
+    private boolean peHardFiltersOk(NiftyMarketSnapshot snapshot, Candle1m pe, List<String> passed, List<String> failed) {
+        if (snapshot.time() == null) {
+            failed.add("PE signal time unavailable");
+            return false;
+        }
+        LocalTime signalTime = snapshot.time().atZone(properties.zoneId()).toLocalTime();
+        if (!signalTime.isBefore(PE_CUTOFF_TIME)) {
+            failed.add("PE entry before 14:30 IST");
+            return false;
+        }
+        if (signalTime.isBefore(LATE_PE_START_TIME)) {
+            return normalPeFiltersOk(snapshot, pe, passed, failed);
+        }
+        return latePeFiltersOk(snapshot, pe, passed, failed);
+    }
+
+    private boolean normalPeFiltersOk(NiftyMarketSnapshot snapshot, Candle1m pe, List<String> passed, List<String> failed) {
+        boolean ok = true;
+        ok &= require(futureSellOrderflowStrong(snapshot.future()), "PE future sell-side orderflow strong", passed, failed);
+        ok &= require(peBuyOrderflowStrong(pe), "PE option orderflow strong", passed, failed);
+        ok &= require(peVolumeStrong(pe), "PE volume >= 1000000", passed, failed);
+        ok &= require(rsiNotMidRange(snapshot.spotRsi()), "PE RSI outside 35-45 chop zone", passed, failed);
+        return ok;
+    }
+
+    private boolean latePeFiltersOk(NiftyMarketSnapshot snapshot, Candle1m pe, List<String> passed, List<String> failed) {
+        boolean ok = true;
+        ok &= require(lateFutureSellOrderflowStrong(snapshot.future()), "Late PE future sell-side orderflow very strong", passed, failed);
+        ok &= require(latePeBuyOrderflowStrong(pe), "Late PE option orderflow very strong", passed, failed);
+        ok &= require(latePeVolumeStrong(pe), "Late PE volume >= 2000000", passed, failed);
+        ok &= require(lateFutureVwapSlopeStrong(snapshot), "Late PE future VWAP slope strongly bearish", passed, failed);
+        ok &= require(rsiNotMidRange(snapshot.spotRsi()), "PE RSI outside 35-45 chop zone", passed, failed);
+        return ok;
+    }
+
+    private static boolean futureSellOrderflowStrong(Candle1m future) {
+        return future != null
+                && future.tbqTsqRatio() != null
+                && future.tbqTsqRatio().compareTo(PE_MAX_FUTURE_TBQ_TSQ_RATIO) < 0;
+    }
+
+    private static boolean peBuyOrderflowStrong(Candle1m pe) {
+        return pe != null
+                && pe.tbqTsqRatio() != null
+                && pe.tbqTsqRatio().compareTo(PE_MIN_TBQ_TSQ_RATIO) >= 0;
+    }
+
+    private static boolean peVolumeStrong(Candle1m pe) {
+        return pe != null
+                && pe.volume() != null
+                && BigDecimal.valueOf(pe.volume()).compareTo(PE_MIN_VOLUME) >= 0;
+    }
+
+    private static boolean lateFutureSellOrderflowStrong(Candle1m future) {
+        return future != null
+                && future.tbqTsqRatio() != null
+                && future.tbqTsqRatio().compareTo(LATE_PE_MAX_FUTURE_TBQ_TSQ_RATIO) < 0;
+    }
+
+    private static boolean latePeBuyOrderflowStrong(Candle1m pe) {
+        return pe != null
+                && pe.tbqTsqRatio() != null
+                && pe.tbqTsqRatio().compareTo(LATE_PE_MIN_TBQ_TSQ_RATIO) >= 0;
+    }
+
+    private static boolean latePeVolumeStrong(Candle1m pe) {
+        return pe != null
+                && pe.volume() != null
+                && BigDecimal.valueOf(pe.volume()).compareTo(LATE_PE_MIN_VOLUME) >= 0;
+    }
+
+    private static boolean lateFutureVwapSlopeStrong(NiftyMarketSnapshot snapshot) {
+        return snapshot.futureVwapSlope() != null
+                && snapshot.futureVwapSlope().compareTo(LATE_PE_MAX_FUTURE_VWAP_SLOPE) <= 0;
+    }
+
+    private static boolean rsiNotMidRange(BigDecimal rsi) {
+        return rsi != null
+                && (rsi.compareTo(BigDecimal.valueOf(35)) < 0 || rsi.compareTo(BigDecimal.valueOf(45)) > 0);
+    }
+
+    private static boolean require(boolean condition, String rule, List<String> passed, List<String> failed) {
+        if (condition) {
+            passed.add(rule);
+            return true;
+        }
+        failed.add(rule);
+        return false;
     }
 
     private static int add(boolean condition, int points, String rule, List<String> passed, List<String> failed) {

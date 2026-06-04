@@ -26,8 +26,11 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 @ConditionalOnProperty(name = "upstox.access-token")
@@ -49,6 +52,7 @@ public class UpstoxOptionChainClient {
     private volatile String subscribedCeInstrumentKey;
     private volatile String subscribedPeInstrumentKey;
     private volatile Instant lastAtmResubscribeTime;
+    private final Map<String, Instant> dataCaptureExpiresAtByInstrumentKey = new ConcurrentHashMap<>();
 
     public UpstoxOptionChainClient(
             MarketDataProperties marketProperties,
@@ -116,6 +120,7 @@ public class UpstoxOptionChainClient {
             OptionChainSnapshot snapshot = summaryBuilder.summarize(marketProperties.symbol(), expiryDate, spotClose, strikes);
             cache.putOptionChainSnapshot(snapshot);
             subscribeAtmOptions(expiryDate, spotClose, strikes);
+            refreshDataCaptureSubscriptions(expiryDate, spotClose, strikes);
             log.info("Updated option-chain snapshot expiryDate={} strikes={} totalCeOi={} totalPeOi={} pcrOi={} "
                             + "totalCeVolume={} totalPeVolume={} nearestCallWall={} nearestPutWall={} maxPain={}",
                     expiryDate, strikes.size(), snapshot.totalCeOi(), snapshot.totalPeOi(), snapshot.pcrOi(),
@@ -161,6 +166,90 @@ public class UpstoxOptionChainClient {
         replaceStrategyAtmOptions(atm.ceInstrumentKey(), atm.peInstrumentKey(), atm.strike(), expiryDate);
     }
 
+    private void refreshDataCaptureSubscriptions(LocalDate expiryDate, BigDecimal spotClose, List<OptionChainStrike> strikes) {
+        Instant now = Instant.now();
+        if (!marketProperties.optionDataCaptureEnabled()) {
+            expireDataCaptureSubscriptions(now);
+            return;
+        }
+        if (spotClose == null || expiryDate == null || strikes == null || strikes.isEmpty()) {
+            expireDataCaptureSubscriptions(now);
+            return;
+        }
+
+        List<OptionChainStrike> sortedStrikes = strikes.stream()
+                .filter(strike -> strike.strike() != null)
+                .sorted(Comparator.comparing(OptionChainStrike::strike))
+                .toList();
+        if (sortedStrikes.isEmpty()) {
+            expireDataCaptureSubscriptions(now);
+            return;
+        }
+
+        BigDecimal atmStrike = BigDecimal.valueOf(atmOptionSelector.calculateAtmStrike(spotClose, marketProperties.strikeStep()));
+        int atmIndex = nearestStrikeIndex(sortedStrikes, atmStrike);
+        int range = marketProperties.optionDataCaptureStrikeRange();
+        int fromIndex = Math.max(0, atmIndex - range);
+        int toIndex = Math.min(sortedStrikes.size() - 1, atmIndex + range);
+        List<String> capturedKeys = new ArrayList<>();
+        for (int index = fromIndex; index <= toIndex; index++) {
+            OptionChainStrike strike = sortedStrikes.get(index);
+            subscribeDataCaptureOption(strike.ceInstrumentKey(), OptionType.CE, strike.strike(), expiryDate, now, capturedKeys);
+            subscribeDataCaptureOption(strike.peInstrumentKey(), OptionType.PE, strike.strike(), expiryDate, now, capturedKeys);
+        }
+        expireDataCaptureSubscriptions(now);
+        log.info("Refreshed option data-capture subscriptions atmStrike={} strikeRange={} retentionMinutes={} keys={}",
+                atmStrike, range, marketProperties.optionDataCaptureRetentionMinutes(), capturedKeys);
+    }
+
+    private static int nearestStrikeIndex(List<OptionChainStrike> sortedStrikes, BigDecimal atmStrike) {
+        int nearestIndex = 0;
+        BigDecimal nearestDistance = sortedStrikes.getFirst().strike().subtract(atmStrike).abs();
+        for (int index = 1; index < sortedStrikes.size(); index++) {
+            BigDecimal distance = sortedStrikes.get(index).strike().subtract(atmStrike).abs();
+            if (distance.compareTo(nearestDistance) < 0) {
+                nearestDistance = distance;
+                nearestIndex = index;
+            }
+        }
+        return nearestIndex;
+    }
+
+    private void subscribeDataCaptureOption(
+            String instrumentKey,
+            OptionType optionType,
+            BigDecimal strike,
+            LocalDate expiryDate,
+            Instant now,
+            List<String> capturedKeys
+    ) {
+        if (instrumentKey == null || instrumentKey.isBlank()) {
+            return;
+        }
+        streamerService.registerMetadata(instrumentKey,
+                new TickMapper.InstrumentMetadata(optionInstrumentName(optionType, strike, expiryDate),
+                        marketProperties.symbol(), InstrumentType.OPTION, optionType, strike, expiryDate));
+        subscriptionRegistry.ensureSubscribedForPurpose(instrumentKey, SubscriptionPurpose.DATA_CAPTURE);
+        dataCaptureExpiresAtByInstrumentKey.put(
+                instrumentKey,
+                now.plus(Duration.ofMinutes(marketProperties.optionDataCaptureRetentionMinutes()))
+        );
+        capturedKeys.add(instrumentKey);
+    }
+
+    private void expireDataCaptureSubscriptions(Instant now) {
+        List<Map.Entry<String, Instant>> expired = dataCaptureExpiresAtByInstrumentKey.entrySet().stream()
+                .filter(entry -> !entry.getValue().isAfter(now))
+                .toList();
+        for (Map.Entry<String, Instant> entry : expired) {
+            if (dataCaptureExpiresAtByInstrumentKey.remove(entry.getKey(), entry.getValue())) {
+                subscriptionRegistry.unsubscribePurpose(entry.getKey(), SubscriptionPurpose.DATA_CAPTURE);
+                log.info("Expired option data-capture subscription instrumentKey={} expiredAt={}",
+                        entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
     private synchronized void replaceStrategyAtmOptions(String newCeKey, String newPeKey, BigDecimal strike, LocalDate expiryDate) {
         Instant now = Instant.now();
         if (lastAtmResubscribeTime != null
@@ -176,17 +265,23 @@ public class UpstoxOptionChainClient {
             return;
         }
 
-        if (keyChanged(newCeKey, subscribedCeInstrumentKey)) {
+        boolean ceChanged = keyChanged(newCeKey, subscribedCeInstrumentKey);
+        boolean peChanged = keyChanged(newPeKey, subscribedPeInstrumentKey);
+        if (ceChanged) {
             String oldCeKey = subscribedCeInstrumentKey;
             subscribeOption(newCeKey, OptionType.CE, strike, expiryDate);
             subscribedCeInstrumentKey = newCeKey;
             releaseOldStrategyKey(oldCeKey, OptionType.CE);
+        } else {
+            ensureOptionSubscribed(subscribedCeInstrumentKey, OptionType.CE, strike, expiryDate);
         }
-        if (keyChanged(newPeKey, subscribedPeInstrumentKey)) {
+        if (peChanged) {
             String oldPeKey = subscribedPeInstrumentKey;
             subscribeOption(newPeKey, OptionType.PE, strike, expiryDate);
             subscribedPeInstrumentKey = newPeKey;
             releaseOldStrategyKey(oldPeKey, OptionType.PE);
+        } else {
+            ensureOptionSubscribed(subscribedPeInstrumentKey, OptionType.PE, strike, expiryDate);
         }
         lastAtmResubscribeTime = now;
     }
@@ -200,8 +295,20 @@ public class UpstoxOptionChainClient {
         streamerService.registerMetadata(instrumentKey,
                 new TickMapper.InstrumentMetadata(optionInstrumentName(optionType, strike, expiryDate),
                         marketProperties.symbol(), InstrumentType.OPTION, optionType, strike, expiryDate));
-        subscriptionRegistry.subscribeForPurpose(instrumentKey, SubscriptionPurpose.STRATEGY_WATCHLIST);
+        subscriptionRegistry.ensureSubscribedForPurpose(instrumentKey, SubscriptionPurpose.STRATEGY_WATCHLIST);
         log.info("Subscribed ATM {} option {} strike={} expiryDate={} for market data streaming",
+                optionType, instrumentKey, strike, expiryDate);
+    }
+
+    private void ensureOptionSubscribed(String instrumentKey, OptionType optionType, BigDecimal strike, LocalDate expiryDate) {
+        if (instrumentKey == null || instrumentKey.isBlank()) {
+            return;
+        }
+        streamerService.registerMetadata(instrumentKey,
+                new TickMapper.InstrumentMetadata(optionInstrumentName(optionType, strike, expiryDate),
+                        marketProperties.symbol(), InstrumentType.OPTION, optionType, strike, expiryDate));
+        subscriptionRegistry.ensureSubscribedForPurpose(instrumentKey, SubscriptionPurpose.STRATEGY_WATCHLIST);
+        log.info("Reasserted ATM {} option subscription {} strike={} expiryDate={}",
                 optionType, instrumentKey, strike, expiryDate);
     }
 

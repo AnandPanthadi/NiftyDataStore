@@ -15,6 +15,21 @@ public record StrategySignalCandidate(
         String setupType,
         String reason,
         List<String> passedRules,
-        List<String> failedRules
+        List<String> failedRules,
+        BigDecimal stopLossOverride,
+        BigDecimal target1Override,
+        BigDecimal target2Override
 ) {
+    public StrategySignalCandidate(
+            DirectionBias direction,
+            OptionType optionType,
+            Candle1m option,
+            BigDecimal confidence,
+            String setupType,
+            String reason,
+            List<String> passedRules,
+            List<String> failedRules
+    ) {
+        this(direction, optionType, option, confidence, setupType, reason, passedRules, failedRules, null, null, null);
+    }
 }

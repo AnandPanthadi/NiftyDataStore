@@ -45,7 +45,7 @@ market:
   breakout-lookback-candles: 6
   future-vwap-lookback-minutes: 30
   option-vwap-lookback-minutes: 10
-  option-chain-max-age-seconds: 60
+  option-chain-max-age-seconds: 120
   feed-max-age-seconds: 15
   atm-resubscribe-min-seconds: 30
   min-future-vwap-distance-pct: 0.03
@@ -65,6 +65,9 @@ market:
   market-open-time: "09:15"
   market-close-time: "15:30"
   force-exit-time: "15:20"
+  option-data-capture-enabled: true
+  option-data-capture-strike-range: 2
+  option-data-capture-retention-minutes: 45
   auto-start-streamer: true
 
 upstox:

@@ -46,6 +46,23 @@ public class MarketSubscriptionRegistry {
         }
     }
 
+    public synchronized void ensureSubscribedForPurpose(String instrumentKey, SubscriptionPurpose purpose) {
+        if (instrumentKey == null || instrumentKey.isBlank() || purpose == null) {
+            return;
+        }
+        EnumMap<SubscriptionPurpose, Integer> purposeCounts = purposeCountsByInstrumentKey.computeIfAbsent(
+                instrumentKey,
+                key -> new EnumMap<>(SubscriptionPurpose.class)
+        );
+        int previousPurposeCount = purposeCounts.getOrDefault(purpose, 0);
+        if (previousPurposeCount == 0) {
+            purposeCounts.put(purpose, 1);
+        }
+        streamerService.subscribe(instrumentKey);
+        log.info("Ensured subscription instrumentKey={} purpose={} currentPurposes={}",
+                instrumentKey, purpose, purposeCounts.keySet());
+    }
+
     public synchronized void unsubscribePurpose(String instrumentKey, SubscriptionPurpose purpose) {
         if (instrumentKey == null || instrumentKey.isBlank() || purpose == null) {
             return;

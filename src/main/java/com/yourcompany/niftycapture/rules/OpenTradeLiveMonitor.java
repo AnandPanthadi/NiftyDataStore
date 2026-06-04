@@ -7,6 +7,7 @@ import com.yourcompany.niftycapture.marketdata.subscription.MarketSubscriptionRe
 import com.yourcompany.niftycapture.marketdata.subscription.SubscriptionPurpose;
 import com.yourcompany.niftycapture.model.Candle1m;
 import com.yourcompany.niftycapture.model.MarketTick;
+import com.yourcompany.niftycapture.model.OptionType;
 import com.yourcompany.niftycapture.notification.TelegramNotificationService;
 import com.yourcompany.niftycapture.persistence.repository.TradeSignalJournalJdbcRepository;
 import org.slf4j.Logger;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
@@ -26,6 +28,10 @@ public class OpenTradeLiveMonitor {
 
     private static final Logger log = LoggerFactory.getLogger(OpenTradeLiveMonitor.class);
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
+    private static final BigDecimal PE_BREAKEVEN_TRIGGER_POINTS = BigDecimal.valueOf(8);
+    private static final BigDecimal PE_PROTECTED_PROFIT_POINTS = BigDecimal.valueOf(2);
+    private static final String SNAPSHOT_PATTERN_STRATEGY = "snapshot-pattern-v1";
+    private static final Duration SNAPSHOT_PATTERN_MAX_HOLD = Duration.ofMinutes(15);
 
     private final TradeSignalJournalJdbcRepository signalRepository;
     private final LatestTickStore latestTickStore;
@@ -69,6 +75,10 @@ public class OpenTradeLiveMonitor {
         Optional<MarketTick> tickOptional = latestTickStore.find(trade.instrumentKey());
         if (tickOptional.isEmpty()) {
             Optional<BigDecimal> forceExitPrice = forceExitFallbackPrice(trade);
+            if (snapshotPatternTimeExitDue(trade, monitorTime) && forceExitPrice.isPresent()) {
+                closeTrade(trade, monitorTime, "TIME_EXIT_15M", forceExitPrice.get());
+                return;
+            }
             if (forceExitDue(monitorTime) && forceExitPrice.isPresent()) {
                 closeTrade(trade, monitorTime, "TIME_EXIT", forceExitPrice.get());
                 return;
@@ -101,9 +111,10 @@ public class OpenTradeLiveMonitor {
         BigDecimal maxAdversePrice = min(trade.maxAdversePrice(), marketPrice);
         BigDecimal maxFavorablePnl = maxFavorablePrice.subtract(trade.entryPrice());
         BigDecimal maxAdversePnl = maxAdversePrice.subtract(trade.entryPrice());
-        TradeExit exit = forceExitDue(monitorTime)
-                ? new TradeExit("TIME_EXIT", marketPrice)
-                : exitFor(trade, marketPrice).orElse(null);
+        TradeExit exit = exitFor(trade, marketPrice, maxFavorablePnl)
+                .orElseGet(() -> snapshotPatternTimeExitDue(trade, monitorTime)
+                        ? new TradeExit("TIME_EXIT_15M", marketPrice)
+                        : forceExitDue(monitorTime) ? new TradeExit("TIME_EXIT", marketPrice) : null);
         String monitorStatus = exit == null ? "LIVE" : exit.result();
 
         int updated = signalRepository.updateLiveMonitor(
@@ -139,15 +150,22 @@ public class OpenTradeLiveMonitor {
         }
     }
 
-    private static Optional<TradeExit> exitFor(TradeSignalJournalJdbcRepository.OpenTrade trade, BigDecimal marketPrice) {
-        if (trade.stopLoss() != null && marketPrice.compareTo(trade.stopLoss()) <= 0) {
-            return Optional.of(new TradeExit("STOP_LOSS_HIT", trade.stopLoss()));
-        }
+    private static Optional<TradeExit> exitFor(TradeSignalJournalJdbcRepository.OpenTrade trade, BigDecimal marketPrice, BigDecimal maxFavorablePnl) {
         if (trade.target2() != null && marketPrice.compareTo(trade.target2()) >= 0) {
             return Optional.of(new TradeExit("TARGET_2_HIT", trade.target2()));
         }
         if (trade.target1() != null && marketPrice.compareTo(trade.target1()) >= 0) {
             return Optional.of(new TradeExit("TARGET_1_HIT", trade.target1()));
+        }
+        if (trade.optionType() == OptionType.PE && maxFavorablePnl != null
+                && maxFavorablePnl.compareTo(PE_BREAKEVEN_TRIGGER_POINTS) >= 0) {
+            BigDecimal protectedExitPrice = trade.entryPrice().add(PE_PROTECTED_PROFIT_POINTS);
+            if (marketPrice.compareTo(protectedExitPrice) <= 0) {
+                return Optional.of(new TradeExit("TARGET_PE_PROTECTIVE_HIT", protectedExitPrice));
+            }
+        }
+        if (trade.stopLoss() != null && marketPrice.compareTo(trade.stopLoss()) <= 0) {
+            return Optional.of(new TradeExit("STOP_LOSS_HIT", trade.stopLoss()));
         }
         return Optional.empty();
     }
@@ -159,6 +177,12 @@ public class OpenTradeLiveMonitor {
         }
         LocalTime currentTime = ZonedDateTime.ofInstant(monitorTime, marketProperties.zoneId()).toLocalTime();
         return !currentTime.isBefore(forceExitTime);
+    }
+
+    private static boolean snapshotPatternTimeExitDue(TradeSignalJournalJdbcRepository.OpenTrade trade, Instant monitorTime) {
+        return SNAPSHOT_PATTERN_STRATEGY.equals(trade.strategyName())
+                && trade.signalTime() != null
+                && !monitorTime.isBefore(trade.signalTime().plus(SNAPSHOT_PATTERN_MAX_HOLD));
     }
 
     private Optional<BigDecimal> forceExitFallbackPrice(TradeSignalJournalJdbcRepository.OpenTrade trade) {
