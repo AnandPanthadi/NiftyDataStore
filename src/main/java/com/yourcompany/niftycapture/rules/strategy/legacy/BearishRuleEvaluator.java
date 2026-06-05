@@ -14,11 +14,11 @@ import java.util.List;
 public class BearishRuleEvaluator {
 
     private static final BigDecimal PE_MIN_VOLUME = BigDecimal.valueOf(1_000_000);
-    private static final BigDecimal PE_MIN_TBQ_TSQ_RATIO = BigDecimal.valueOf(15);
-    private static final BigDecimal PE_MAX_FUTURE_TBQ_TSQ_RATIO = BigDecimal.valueOf(0.5);
+    private static final BigDecimal PE_MIN_TBQ_TSQ_RATIO = BigDecimal.valueOf(1.20);
+    private static final BigDecimal PE_MAX_FUTURE_TBQ_TSQ_RATIO = BigDecimal.valueOf(0.80);
     private static final BigDecimal LATE_PE_MIN_VOLUME = BigDecimal.valueOf(2_000_000);
-    private static final BigDecimal LATE_PE_MIN_TBQ_TSQ_RATIO = BigDecimal.valueOf(18);
-    private static final BigDecimal LATE_PE_MAX_FUTURE_TBQ_TSQ_RATIO = BigDecimal.valueOf(0.4);
+    private static final BigDecimal LATE_PE_MIN_TBQ_TSQ_RATIO = BigDecimal.valueOf(1.50);
+    private static final BigDecimal LATE_PE_MAX_FUTURE_TBQ_TSQ_RATIO = BigDecimal.valueOf(0.70);
     private static final BigDecimal LATE_PE_MAX_FUTURE_VWAP_SLOPE = BigDecimal.valueOf(-50);
     private static final LocalTime LATE_PE_START_TIME = LocalTime.NOON;
     private static final LocalTime PE_CUTOFF_TIME = LocalTime.of(14, 30);

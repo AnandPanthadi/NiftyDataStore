@@ -21,6 +21,14 @@ public class InstrumentStateStore {
         return previous == null ? 0L : currentOi - previous;
     }
 
+    public long oiChange(String instrumentKey, Long currentOi) {
+        if (instrumentKey == null || currentOi == null) {
+            return 0L;
+        }
+        Long previous = previousOiByInstrument.get(instrumentKey);
+        return previous == null ? 0L : currentOi - previous;
+    }
+
     public Optional<BigDecimal> updateVwapAndGetPrevious(String instrumentKey, BigDecimal currentVwap) {
         if (instrumentKey == null || currentVwap == null) {
             return Optional.empty();

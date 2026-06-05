@@ -105,6 +105,101 @@ public class RuleSignalEngine {
         return signals;
     }
 
+    public List<TradeSignal> evaluateLive(NiftyMarketSnapshot snapshot, TradingStrategy strategy) {
+        return evaluateLive(snapshot, strategy, List.of());
+    }
+
+    public List<TradeSignal> evaluateLive(NiftyMarketSnapshot snapshot, TradingStrategy strategy, List<Candle1m> liveCandlePreviews) {
+        List<String> failedFilters = noTradeFilters(snapshot);
+        if (!failedFilters.isEmpty()) {
+            log.info("LIVE_NO_TRADE strategy={} symbol={} time={} failedFilters={}",
+                    strategy.name(), snapshot.symbol(), snapshot.time(), failedFilters);
+            return List.of();
+        }
+
+        Optional<TradeSignalJournalJdbcRepository.OpenTrade> openTrade = signalRepository.findOpenTrade(snapshot.symbol(), strategy.name());
+        if (openTrade.isPresent() && closeIfTargetOrStopHitLive(openTrade.get(), liveCandlePreviews).isEmpty()) {
+            log.info("Skipping live strategy={} new signal because trade id={} direction={} instrumentKey={} is still OPEN",
+                    strategy.name(), openTrade.get().id(), openTrade.get().direction(), openTrade.get().instrumentKey());
+            return List.of();
+        }
+
+        List<StrategyEvaluation> evaluations = strategy.liveEvaluations(snapshot);
+        evaluations.forEach(evaluation -> log.info(
+                "Live strategy evaluation strategy={} setup={} direction={} accepted={} score={} required={} failedRules={}",
+                evaluation.strategyName(), evaluation.setupType(), evaluation.direction(), evaluation.accepted(),
+                evaluation.score(), evaluation.requiredScore(), evaluation.failedRules()));
+        Optional<StrategySignalCandidate> candidate = evaluations.stream()
+                .filter(StrategyEvaluation::accepted)
+                .map(StrategyEvaluation::candidate)
+                .findFirst();
+        if (candidate.isEmpty()) {
+            return List.of();
+        }
+        return signalIfCooldownAllows(signal(snapshot, strategy, candidate.get()), List.of())
+                .map(signal -> List.of(signal))
+                .orElseGet(List::of);
+    }
+
+    private Optional<TradeExit> closeIfTargetOrStopHitLive(TradeSignalJournalJdbcRepository.OpenTrade trade, List<Candle1m> liveCandlePreviews) {
+        Candle1m liveCandle = liveCandlePreviews == null ? null : liveCandlePreviews.stream()
+                .filter(candle -> trade.instrumentKey().equals(candle.instrumentKey()))
+                .max((left, right) -> left.time().compareTo(right.time()))
+                .orElse(null);
+        if (liveCandle == null) {
+            return closeIfTargetOrStopHit(trade);
+        }
+
+        TradeExit exit = liveExitFor(trade, liveCandle).orElse(null);
+        if (exit == null) {
+            return Optional.empty();
+        }
+
+        Instant exitTime = Instant.now();
+        BigDecimal pnl = exit.price().subtract(trade.entryPrice());
+        int updated = signalRepository.closeTrade(trade.id(), exitTime, exit.result(), exit.price(), pnl);
+        if (updated > 0) {
+            log.info("Closed live trade id={} result={} exitTime={} exitPrice={} pnl={} sourceCandleTime={}",
+                    trade.id(), exit.result(), exitTime, exit.price(), pnl, liveCandle.time());
+            subscriptionRegistry.unsubscribePurpose(trade.instrumentKey(), SubscriptionPurpose.ACTIVE_TRADE);
+            notificationService.tradeClosed(trade, exitTime, exit.result(), exit.price(), pnl);
+            return Optional.of(exit);
+        }
+        return Optional.empty();
+    }
+
+    private Optional<TradeExit> liveExitFor(TradeSignalJournalJdbcRepository.OpenTrade trade, Candle1m liveCandle) {
+        if (liveCandle.time() != null && liveCandle.time().isAfter(trade.signalTime())) {
+            return exitFor(trade, liveCandle);
+        }
+
+        if (!liveCandleCoversSignalTime(trade, liveCandle)) {
+            return Optional.empty();
+        }
+
+        // Same-minute active candles include pre-entry high/low. Use current close only to avoid false exits.
+        BigDecimal livePrice = liveCandle.close();
+        if (livePrice != null && trade.stopLoss() != null && livePrice.compareTo(trade.stopLoss()) <= 0) {
+            return Optional.of(new TradeExit("LIVE_STOP_LOSS_HIT", trade.stopLoss()));
+        }
+        if (livePrice != null && trade.target2() != null && livePrice.compareTo(trade.target2()) >= 0) {
+            return Optional.of(new TradeExit("LIVE_TARGET_2_HIT", trade.target2()));
+        }
+        if (livePrice != null && trade.target1() != null && livePrice.compareTo(trade.target1()) >= 0) {
+            return Optional.of(new TradeExit("LIVE_TARGET_1_HIT", trade.target1()));
+        }
+        return Optional.empty();
+    }
+
+    private boolean liveCandleCoversSignalTime(TradeSignalJournalJdbcRepository.OpenTrade trade, Candle1m liveCandle) {
+        if (trade.signalTime() == null || liveCandle.time() == null) {
+            return false;
+        }
+        Duration candleInterval = properties.candleInterval() == null ? Duration.ofMinutes(1) : properties.candleInterval();
+        Instant candleEndExclusive = liveCandle.time().plus(candleInterval);
+        return !trade.signalTime().isBefore(liveCandle.time()) && trade.signalTime().isBefore(candleEndExclusive);
+    }
+
     private Optional<TradeExit> closeIfTargetOrStopHit(TradeSignalJournalJdbcRepository.OpenTrade trade) {
         Optional<Candle1m> candleOptional = candleStore.latest(trade.instrumentKey());
         if (candleOptional.isEmpty()) {

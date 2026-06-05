@@ -1,6 +1,7 @@
 package com.yourcompany.niftycapture.rules.strategy.pattern;
 
 import com.yourcompany.niftycapture.config.MarketDataProperties;
+import com.yourcompany.niftycapture.config.StrategyProperties;
 import com.yourcompany.niftycapture.model.Candle1m;
 import com.yourcompany.niftycapture.model.DirectionBias;
 import com.yourcompany.niftycapture.model.InstrumentType;
@@ -21,7 +22,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SnapshotPatternStrategyTest {
 
-    private final SnapshotPatternStrategy strategy = new SnapshotPatternStrategy(properties());
+    private final SnapshotPatternStrategy strategy = new SnapshotPatternStrategy(
+            properties(),
+            new StrategyProperties(false, false, false, true, false, false, false, 3)
+    );
 
     @Test
     void acceptsCeAfternoonRangeReversalWithFixedRisk() {
@@ -47,7 +51,7 @@ class SnapshotPatternStrategyTest {
     void acceptsPeMorningPressureBeforeNoon() {
         NiftyMarketSnapshot snapshot = snapshot(
                 Instant.parse("2026-06-04T05:00:00Z"),
-                MarketRegime.TRENDING_DOWN,
+                MarketRegime.TRENDING_UP,
                 BigDecimal.valueOf(50),
                 BigDecimal.valueOf(-10),
                 BigDecimal.valueOf(0.6)
@@ -60,6 +64,22 @@ class SnapshotPatternStrategyTest {
         assertThat(pe.candidate().setupType()).isEqualTo("PE_MORNING_PRESSURE");
         assertThat(pe.candidate().stopLossOverride()).isEqualByComparingTo("137.80");
         assertThat(pe.candidate().target1Override()).isEqualByComparingTo("172.80");
+    }
+
+    @Test
+    void rejectsPeOversoldRsiBranch() {
+        NiftyMarketSnapshot snapshot = snapshot(
+                Instant.parse("2026-06-04T05:00:00Z"),
+                MarketRegime.TRENDING_UP,
+                BigDecimal.valueOf(18),
+                BigDecimal.valueOf(-10),
+                BigDecimal.valueOf(0.6)
+        );
+
+        StrategyEvaluation pe = strategy.evaluations(snapshot).get(1);
+
+        assertThat(pe.accepted()).isFalse();
+        assertThat(pe.failedRules()).contains("Spot RSI > 45");
     }
 
     @Test
@@ -111,6 +131,9 @@ class SnapshotPatternStrategyTest {
                 null,
                 null,
                 marketRegime,
+                null,
+                null,
+                null,
                 null,
                 null,
                 null,
@@ -210,6 +233,13 @@ class SnapshotPatternStrategyTest {
                 true,
                 1,
                 30,
+                true,
+                180,
+                false,
+                50000,
+                1000,
+                1000,
+                7,
                 true
         );
     }

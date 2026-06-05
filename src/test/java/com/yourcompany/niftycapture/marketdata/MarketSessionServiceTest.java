@@ -64,6 +64,13 @@ class MarketSessionServiceTest {
                 true,
                 1,
                 30,
+                true,
+                180,
+                false,
+                50000,
+                1000,
+                1000,
+                7,
                 true
         );
     }

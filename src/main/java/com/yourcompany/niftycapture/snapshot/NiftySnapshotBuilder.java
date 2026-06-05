@@ -12,6 +12,9 @@ import com.yourcompany.niftycapture.model.MarketRegime;
 import com.yourcompany.niftycapture.model.NiftyMarketSnapshot;
 import com.yourcompany.niftycapture.model.OptionChainSnapshot;
 import com.yourcompany.niftycapture.model.OptionType;
+import com.yourcompany.niftycapture.orderflow.OrderFlowLiveBuffer;
+import com.yourcompany.niftycapture.orderflow.OrderFlowSnapshot;
+import com.yourcompany.niftycapture.orderflow.OrderFlowSnapshotService;
 import com.yourcompany.niftycapture.rules.NearAtmOiBiasEvaluator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +25,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -38,6 +43,8 @@ public class NiftySnapshotBuilder {
     private final AtmOptionSelector atmOptionSelector;
     private final MarketRegimeClassifier marketRegimeClassifier;
     private final NearAtmOiBiasEvaluator nearAtmOiBiasEvaluator;
+    private final OrderFlowLiveBuffer orderFlowLiveBuffer;
+    private final OrderFlowSnapshotService orderFlowSnapshotService;
 
     public NiftySnapshotBuilder(
             MarketDataProperties properties,
@@ -47,7 +54,9 @@ public class NiftySnapshotBuilder {
             VwapCalculator vwapCalculator,
             AtmOptionSelector atmOptionSelector,
             MarketRegimeClassifier marketRegimeClassifier,
-            NearAtmOiBiasEvaluator nearAtmOiBiasEvaluator
+            NearAtmOiBiasEvaluator nearAtmOiBiasEvaluator,
+            OrderFlowLiveBuffer orderFlowLiveBuffer,
+            OrderFlowSnapshotService orderFlowSnapshotService
     ) {
         this.properties = properties;
         this.candleStore = candleStore;
@@ -57,14 +66,25 @@ public class NiftySnapshotBuilder {
         this.atmOptionSelector = atmOptionSelector;
         this.marketRegimeClassifier = marketRegimeClassifier;
         this.nearAtmOiBiasEvaluator = nearAtmOiBiasEvaluator;
+        this.orderFlowLiveBuffer = orderFlowLiveBuffer;
+        this.orderFlowSnapshotService = orderFlowSnapshotService;
     }
 
     public Optional<NiftyMarketSnapshot> build(String symbol) {
-        Optional<Candle1m> spotOptional = candleStore.latestByType(InstrumentType.INDEX, null);
-        Optional<Candle1m> futureOptional = candleStore.latestByType(InstrumentType.FUTURE, null);
+        return build(symbol, List.of(), false);
+    }
+
+    public Optional<NiftyMarketSnapshot> buildLive(String symbol, List<Candle1m> previewCandles) {
+        return build(symbol, previewCandles == null ? List.of() : previewCandles, true);
+    }
+
+    private Optional<NiftyMarketSnapshot> build(String symbol, List<Candle1m> previewCandles, boolean live) {
+        CandleSource source = new CandleSource(candleStore, previewCandles);
+        Optional<Candle1m> spotOptional = source.latestByType(InstrumentType.INDEX, null);
+        Optional<Candle1m> futureOptional = source.latestByType(InstrumentType.FUTURE, null);
         if (spotOptional.isEmpty() || futureOptional.isEmpty()) {
-            log.warn("Cannot build NIFTY snapshot. spotPresent={} futurePresent={}",
-                    spotOptional.isPresent(), futureOptional.isPresent());
+            log.warn("Cannot build NIFTY {}snapshot. spotPresent={} futurePresent={}",
+                    live ? "live " : "", spotOptional.isPresent(), futureOptional.isPresent());
             return Optional.empty();
         }
 
@@ -73,17 +93,29 @@ public class NiftySnapshotBuilder {
         BigDecimal atmStrike = BigDecimal.valueOf(atmOptionSelector.calculateAtmStrike(spot.close(), properties.strikeStep()));
         OptionChainSnapshot optionChain = marketCache.latestOptionChainSnapshot().orElse(null);
         LocalDate optionExpiry = optionChain == null ? properties.optionExpiryDate() : optionChain.expiryDate();
-        Optional<Candle1m> ceOptional = candleStore.latestOption(atmStrike, OptionType.CE, optionExpiry);
-        Optional<Candle1m> peOptional = candleStore.latestOption(atmStrike, OptionType.PE, optionExpiry);
+        Optional<Candle1m> ceOptional = source.latestOption(atmStrike, OptionType.CE, optionExpiry);
+        Optional<Candle1m> peOptional = source.latestOption(atmStrike, OptionType.PE, optionExpiry);
         Candle1m ce = ceOptional.orElse(null);
         Candle1m pe = peOptional.orElse(null);
-        List<Candle1m> spotHistory = candleStore.recent(spot.instrumentKey(), Math.max(210, properties.breakoutLookbackCandles() + 1));
-        List<Candle1m> futureVwapHistory = candleStore.recent(future.instrumentKey(), properties.futureVwapLookbackMinutes());
-        List<Candle1m> ceVwapHistory = ce == null ? List.of() : candleStore.recent(ce.instrumentKey(), properties.optionVwapLookbackMinutes());
-        List<Candle1m> peVwapHistory = pe == null ? List.of() : candleStore.recent(pe.instrumentKey(), properties.optionVwapLookbackMinutes());
-        List<Candle1m> futureSessionHistory = sessionHistory(future);
-        List<Candle1m> ceSessionHistory = sessionHistory(ce);
-        List<Candle1m> peSessionHistory = sessionHistory(pe);
+        OrderFlowSnapshot futureOrderFlow = orderFlowSnapshotService.snapshot(
+                future.instrumentKey(),
+                orderFlowLiveBuffer.recent(future.instrumentKey())
+        );
+        OrderFlowSnapshot ceOrderFlow = ce == null ? null : orderFlowSnapshotService.snapshot(
+                ce.instrumentKey(),
+                orderFlowLiveBuffer.recent(ce.instrumentKey())
+        );
+        OrderFlowSnapshot peOrderFlow = pe == null ? null : orderFlowSnapshotService.snapshot(
+                pe.instrumentKey(),
+                orderFlowLiveBuffer.recent(pe.instrumentKey())
+        );
+        List<Candle1m> spotHistory = source.recent(spot.instrumentKey(), Math.max(210, properties.breakoutLookbackCandles() + 1));
+        List<Candle1m> futureVwapHistory = source.recent(future.instrumentKey(), properties.futureVwapLookbackMinutes());
+        List<Candle1m> ceVwapHistory = ce == null ? List.of() : source.recent(ce.instrumentKey(), properties.optionVwapLookbackMinutes());
+        List<Candle1m> peVwapHistory = pe == null ? List.of() : source.recent(pe.instrumentKey(), properties.optionVwapLookbackMinutes());
+        List<Candle1m> futureSessionHistory = sessionHistory(source, future);
+        List<Candle1m> ceSessionHistory = sessionHistory(source, ce);
+        List<Candle1m> peSessionHistory = sessionHistory(source, pe);
 
         BigDecimal futureRollingVwap = vwapCalculator.calculate(futureVwapHistory);
         BigDecimal ceRollingVwap = vwapCalculator.calculate(ceVwapHistory);
@@ -102,11 +134,15 @@ public class NiftySnapshotBuilder {
         BigDecimal futureVwapSlope = vwapCalculator.slope(futureVwapHistory);
         BigDecimal ceVwapSlope = vwapCalculator.slope(ceVwapHistory);
         BigDecimal peVwapSlope = vwapCalculator.slope(peVwapHistory);
-        log.info("Building NIFTY snapshot using spotKey={} spotTime={} spotClose={} futureKey={} futureTime={} futureClose={} "
+        log.info("Building NIFTY {}snapshot using spotKey={} spotTime={} spotClose={} futureKey={} futureTime={} futureClose={} "
                         + "atmStrike={} optionExpiry={} spotHistory={} futureVwapHistory={} ceKey={} peKey={} optionChainPresent={}",
-                spot.instrumentKey(), spot.time(), spot.close(), future.instrumentKey(), future.time(), future.close(),
+                live ? "live " : "", spot.instrumentKey(), spot.time(), spot.close(), future.instrumentKey(), future.time(), future.close(),
                 atmStrike, optionExpiry, spotHistory.size(), futureVwapHistory.size(),
                 ce == null ? null : ce.instrumentKey(), pe == null ? null : pe.instrumentKey(), optionChain != null);
+        log.info("OrderFlow snapshot future={} ce={} pe={}",
+                futureOrderFlow == null ? null : futureOrderFlow.bias(),
+                ceOrderFlow == null ? null : ceOrderFlow.bias(),
+                peOrderFlow == null ? null : peOrderFlow.bias());
 
         MarketRegime regime = marketRegimeClassifier.classify(spot, future, ema20, ema50, futureVwapSlope);
         DirectionBias futureOrderflowBias = futureOrderflowBias(future);
@@ -120,23 +156,25 @@ public class NiftySnapshotBuilder {
         DirectionBias finalBias = bullishScore.compareTo(BigDecimal.valueOf(75)) >= 0 ? DirectionBias.BULLISH
                 : bearishScore.compareTo(BigDecimal.valueOf(75)) >= 0 ? DirectionBias.BEARISH : DirectionBias.NO_TRADE;
 
+        Instant snapshotTime = live ? Instant.now() : spot.time();
         return Optional.of(new NiftyMarketSnapshot(
-                spot.time(), symbol, future.expiryDate(), optionChain == null ? null : optionChain.expiryDate(), atmStrike, spot, future, ce, pe,
+                snapshotTime, symbol, future.expiryDate(), optionChain == null ? null : optionChain.expiryDate(), atmStrike, spot, future, ce, pe,
                 ema20, ema50, ema200, rsi, trend(spot, ema20, ema50),
                 futureVwapSlope, ceVwapSlope, peVwapSlope, futureSessionVwap, ceSessionVwap, peSessionVwap, optionChain, regime,
+                futureOrderFlow, ceOrderFlow, peOrderFlow,
                 futureOrderflowBias, volatilityRegime,
                 vwapBias, oiBias, optionPremiumBias, liquidityBias, finalBias,
                 bullishScore, bearishScore, finalBias == DirectionBias.NO_TRADE ? "Score below approval threshold or required data missing" : null
         ));
     }
 
-    private List<Candle1m> sessionHistory(Candle1m candle) {
+    private List<Candle1m> sessionHistory(CandleSource source, Candle1m candle) {
         if (candle == null || candle.instrumentKey() == null || candle.time() == null) {
             return List.of();
         }
         Instant sessionStart = sessionStart(candle.time());
         Instant endExclusive = candle.time().plus(1, ChronoUnit.MINUTES);
-        return candleStore.between(candle.instrumentKey(), sessionStart, endExclusive);
+        return source.between(candle.instrumentKey(), sessionStart, endExclusive);
     }
 
     private Instant sessionStart(Instant candleTime) {
@@ -281,5 +319,64 @@ public class NiftySnapshotBuilder {
             return "DOWN";
         }
         return "SIDEWAYS";
+    }
+
+    private record CandleSource(RollingCandleStore candleStore, List<Candle1m> previewCandles) {
+
+        Optional<Candle1m> latestByType(InstrumentType type, OptionType optionType) {
+            Optional<Candle1m> stored = candleStore.latestByType(type, optionType);
+            Optional<Candle1m> preview = previewCandles.stream()
+                    .filter(c -> c.instrumentType() == type)
+                    .filter(c -> optionType == null || c.optionType() == optionType)
+                    .max(Comparator.comparing(Candle1m::time));
+            return latest(stored, preview);
+        }
+
+        Optional<Candle1m> latestOption(BigDecimal strike, OptionType optionType, LocalDate expiryDate) {
+            Optional<Candle1m> stored = candleStore.latestOption(strike, optionType, expiryDate);
+            Optional<Candle1m> preview = previewCandles.stream()
+                    .filter(c -> c.instrumentType() == InstrumentType.OPTION)
+                    .filter(c -> c.optionType() == optionType)
+                    .filter(c -> c.strike() != null && strike != null && c.strike().compareTo(strike) == 0)
+                    .filter(c -> expiryDate == null || expiryDate.equals(c.expiryDate()))
+                    .max(Comparator.comparing(Candle1m::time));
+            return latest(stored, preview);
+        }
+
+        List<Candle1m> recent(String instrumentKey, int limit) {
+            List<Candle1m> combined = new ArrayList<>(candleStore.recent(instrumentKey, limit));
+            previewCandles.stream()
+                    .filter(c -> c.instrumentKey().equals(instrumentKey))
+                    .forEach(c -> {
+                        combined.removeIf(existing -> existing.time().equals(c.time()));
+                        combined.add(c);
+                    });
+            combined.sort(Comparator.comparing(Candle1m::time));
+            int fromIndex = Math.max(0, combined.size() - limit);
+            return List.copyOf(combined.subList(fromIndex, combined.size()));
+        }
+
+        List<Candle1m> between(String instrumentKey, Instant fromInclusive, Instant toExclusive) {
+            List<Candle1m> combined = new ArrayList<>(candleStore.between(instrumentKey, fromInclusive, toExclusive));
+            previewCandles.stream()
+                    .filter(c -> c.instrumentKey().equals(instrumentKey))
+                    .filter(c -> !c.time().isBefore(fromInclusive) && c.time().isBefore(toExclusive))
+                    .forEach(c -> {
+                        combined.removeIf(existing -> existing.time().equals(c.time()));
+                        combined.add(c);
+                    });
+            combined.sort(Comparator.comparing(Candle1m::time));
+            return List.copyOf(combined);
+        }
+
+        private static Optional<Candle1m> latest(Optional<Candle1m> first, Optional<Candle1m> second) {
+            if (first.isEmpty()) {
+                return second;
+            }
+            if (second.isEmpty()) {
+                return first;
+            }
+            return first.get().time().isBefore(second.get().time()) ? second : first;
+        }
     }
 }

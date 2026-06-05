@@ -55,6 +55,13 @@ public record MarketDataProperties(
         boolean optionDataCaptureEnabled,
         @Min(0) int optionDataCaptureStrikeRange,
         @Min(1) int optionDataCaptureRetentionMinutes,
+        boolean fiveSecondCandleEnabled,
+        @Min(1) int fiveSecondCandleRetentionDays,
+        boolean rawTickStorageEnabled,
+        @Min(1) int rawTickQueueCapacity,
+        @Min(1) int rawTickBatchSize,
+        @Min(100) int rawTickFlushMs,
+        @Min(1) int rawTickRetentionDays,
         boolean autoStartStreamer
 ) {
 }

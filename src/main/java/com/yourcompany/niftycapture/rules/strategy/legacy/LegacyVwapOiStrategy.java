@@ -1,5 +1,6 @@
 package com.yourcompany.niftycapture.rules.strategy.legacy;
 
+import com.yourcompany.niftycapture.config.StrategyProperties;
 import com.yourcompany.niftycapture.model.DirectionBias;
 import com.yourcompany.niftycapture.model.NiftyMarketSnapshot;
 import com.yourcompany.niftycapture.model.OptionType;
@@ -22,10 +23,16 @@ public class LegacyVwapOiStrategy implements TradingStrategy {
 
     private final BullishRuleEvaluator bullishRuleEvaluator;
     private final BearishRuleEvaluator bearishRuleEvaluator;
+    private final StrategyProperties strategyProperties;
 
-    public LegacyVwapOiStrategy(BullishRuleEvaluator bullishRuleEvaluator, BearishRuleEvaluator bearishRuleEvaluator) {
+    public LegacyVwapOiStrategy(
+            BullishRuleEvaluator bullishRuleEvaluator,
+            BearishRuleEvaluator bearishRuleEvaluator,
+            StrategyProperties strategyProperties
+    ) {
         this.bullishRuleEvaluator = bullishRuleEvaluator;
         this.bearishRuleEvaluator = bearishRuleEvaluator;
+        this.strategyProperties = strategyProperties;
     }
 
     @Override
@@ -40,6 +47,9 @@ public class LegacyVwapOiStrategy implements TradingStrategy {
 
     @Override
     public List<StrategyEvaluation> evaluations(NiftyMarketSnapshot snapshot) {
+        if (!strategyProperties.legacyVwapOiEnabled()) {
+            return List.of();
+        }
         SignalScore bullish = bullishRuleEvaluator.evaluate(snapshot);
         SignalScore bearish = bearishRuleEvaluator.evaluate(snapshot);
         StrategySignalCandidate bullishCandidate = bullish.approved() && bullish.score().compareTo(bearish.score()) >= 0
@@ -56,6 +66,9 @@ public class LegacyVwapOiStrategy implements TradingStrategy {
 
     @Override
     public Optional<StrategySignalCandidate> evaluate(NiftyMarketSnapshot snapshot) {
+        if (!strategyProperties.legacyVwapOiEnabled()) {
+            return Optional.empty();
+        }
         SignalScore bullish = bullishRuleEvaluator.evaluate(snapshot);
         SignalScore bearish = bearishRuleEvaluator.evaluate(snapshot);
         if (bullish.approved() && bullish.score().compareTo(bearish.score()) >= 0) {

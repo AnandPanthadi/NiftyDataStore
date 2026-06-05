@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Comparator;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Component
@@ -75,6 +76,13 @@ public class CandleBuilder {
         return closed;
     }
 
+    public List<Candle1m> activeCandlePreviews() {
+        return activeCandles.values().stream()
+                .map(candle -> candle.toPreviewCandle(instrumentStateStore))
+                .sorted(Comparator.comparing(Candle1m::time).thenComparing(Candle1m::instrumentKey))
+                .toList();
+    }
+
     private record BucketKey(String instrumentKey, Instant minute) {
     }
 
@@ -128,7 +136,7 @@ public class CandleBuilder {
             return new MutableCandle(tick, time);
         }
 
-        void apply(MarketTick tick, long volumeDelta) {
+        synchronized void apply(MarketTick tick, long volumeDelta) {
             close = tick.ltp();
             high = max(high, tick.ltp());
             low = min(low, tick.ltp());
@@ -152,8 +160,17 @@ public class CandleBuilder {
             iv = tick.iv();
         }
 
-        Candle1m toCandle(InstrumentStateStore stateStore) {
+        synchronized Candle1m toCandle(InstrumentStateStore stateStore) {
             long oiChange = stateStore.updateOiAndGetChange(instrumentKey, oi);
+            return toCandle(oiChange);
+        }
+
+        synchronized Candle1m toPreviewCandle(InstrumentStateStore stateStore) {
+            long oiChange = stateStore.oiChange(instrumentKey, oi);
+            return toCandle(oiChange);
+        }
+
+        private Candle1m toCandle(long oiChange) {
             BigDecimal typical = high.add(low).add(close).divide(BigDecimal.valueOf(3), java.math.MathContext.DECIMAL64);
             BigDecimal candleVwap = volume > 0 ? typical : null;
             return new Candle1m(time, instrumentKey, instrumentName, symbol, instrumentType, optionType, strike, expiryDate,

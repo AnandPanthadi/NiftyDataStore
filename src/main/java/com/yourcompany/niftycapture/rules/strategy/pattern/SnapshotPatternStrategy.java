@@ -1,6 +1,7 @@
 package com.yourcompany.niftycapture.rules.strategy.pattern;
 
 import com.yourcompany.niftycapture.config.MarketDataProperties;
+import com.yourcompany.niftycapture.config.StrategyProperties;
 import com.yourcompany.niftycapture.model.Candle1m;
 import com.yourcompany.niftycapture.model.DirectionBias;
 import com.yourcompany.niftycapture.model.MarketRegime;
@@ -26,18 +27,20 @@ public class SnapshotPatternStrategy implements TradingStrategy {
     private static final BigDecimal STOP_POINTS = BigDecimal.valueOf(15);
     private static final BigDecimal MIN_STOP_PRICE = BigDecimal.valueOf(0.05);
     private static final BigDecimal CE_MAX_FUTURE_TBQ_TSQ_RATIO = BigDecimal.valueOf(0.8);
+    private static final BigDecimal CE_MIN_RSI = BigDecimal.valueOf(45);
     private static final BigDecimal CE_MAX_RSI = BigDecimal.valueOf(72);
     private static final BigDecimal PE_MAX_FUTURE_TBQ_TSQ_RATIO = BigDecimal.valueOf(0.7);
-    private static final BigDecimal PE_LOW_RSI = BigDecimal.valueOf(20);
     private static final BigDecimal PE_HIGH_RSI = BigDecimal.valueOf(45);
     private static final LocalTime CE_START_TIME = LocalTime.NOON;
     private static final LocalTime CE_END_TIME = LocalTime.of(14, 30);
     private static final LocalTime PE_END_TIME = LocalTime.NOON;
 
     private final MarketDataProperties properties;
+    private final StrategyProperties strategyProperties;
 
-    public SnapshotPatternStrategy(MarketDataProperties properties) {
+    public SnapshotPatternStrategy(MarketDataProperties properties, StrategyProperties strategyProperties) {
         this.properties = properties;
+        this.strategyProperties = strategyProperties;
     }
 
     @Override
@@ -47,11 +50,14 @@ public class SnapshotPatternStrategy implements TradingStrategy {
 
     @Override
     public String version() {
-        return "v1";
+        return "v2";
     }
 
     @Override
     public List<StrategyEvaluation> evaluations(NiftyMarketSnapshot snapshot) {
+        if (!strategyProperties.snapshotPatternV1Enabled()) {
+            return List.of();
+        }
         PatternScore ce = ceAfternoonRangeReversal(snapshot);
         PatternScore pe = peMorningPressure(snapshot);
         StrategySignalCandidate ceCandidate = ce.accepted() && snapshot.ce() != null
@@ -76,8 +82,7 @@ public class SnapshotPatternStrategy implements TradingStrategy {
         require(futureTbqTsqBelow(snapshot, CE_MAX_FUTURE_TBQ_TSQ_RATIO), "Future TBQ/TSQ < 0.8", passed, failed);
         require(snapshot.futureVwapSlope() != null && snapshot.futureVwapSlope().compareTo(BigDecimal.ZERO) < 0,
                 "Future VWAP slope < 0", passed, failed);
-        require(snapshot.spotRsi() != null && snapshot.spotRsi().compareTo(CE_MAX_RSI) < 0,
-                "Spot RSI < 72", passed, failed);
+        require(ceRsiSetup(snapshot.spotRsi()), "Spot RSI 45-72", passed, failed);
         return new PatternScore(score(passed, failed), passed, failed);
     }
 
@@ -86,8 +91,9 @@ public class SnapshotPatternStrategy implements TradingStrategy {
         List<String> failed = new ArrayList<>();
         require(snapshot.pe() != null && snapshot.pe().close() != null, "PE candle close available", passed, failed);
         require(beforeTime(snapshot, PE_END_TIME), "PE time before 12:00 IST", passed, failed);
+        require(snapshot.marketRegime() == MarketRegime.TRENDING_UP, "Market regime TRENDING_UP", passed, failed);
         require(futureTbqTsqBelow(snapshot, PE_MAX_FUTURE_TBQ_TSQ_RATIO), "Future TBQ/TSQ < 0.7", passed, failed);
-        require(peRsiSetup(snapshot.spotRsi()), "Spot RSI < 20 or > 45", passed, failed);
+        require(peRsiSetup(snapshot.spotRsi()), "Spot RSI > 45", passed, failed);
         return new PatternScore(score(passed, failed), passed, failed);
     }
 
@@ -145,9 +151,14 @@ public class SnapshotPatternStrategy implements TradingStrategy {
                 && snapshot.future().tbqTsqRatio().compareTo(threshold) < 0;
     }
 
-    private static boolean peRsiSetup(BigDecimal rsi) {
+    private static boolean ceRsiSetup(BigDecimal rsi) {
         return rsi != null
-                && (rsi.compareTo(PE_LOW_RSI) < 0 || rsi.compareTo(PE_HIGH_RSI) > 0);
+                && rsi.compareTo(CE_MIN_RSI) >= 0
+                && rsi.compareTo(CE_MAX_RSI) <= 0;
+    }
+
+    private static boolean peRsiSetup(BigDecimal rsi) {
+        return rsi != null && rsi.compareTo(PE_HIGH_RSI) > 0;
     }
 
     private static BigDecimal score(List<String> passed, List<String> failed) {

@@ -1,5 +1,7 @@
 package com.yourcompany.niftycapture.model;
 
+import com.yourcompany.niftycapture.orderflow.OrderFlowSnapshot;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -27,6 +29,9 @@ public record NiftyMarketSnapshot(
         BigDecimal peSessionVwap,
         OptionChainSnapshot optionChain,
         MarketRegime marketRegime,
+        OrderFlowSnapshot futureOrderFlow,
+        OrderFlowSnapshot ceOrderFlow,
+        OrderFlowSnapshot peOrderFlow,
         DirectionBias futureOrderflowBias,
         String volatilityRegime,
         DirectionBias vwapBias,

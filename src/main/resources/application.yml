@@ -66,9 +66,41 @@ market:
   market-close-time: "15:30"
   force-exit-time: "15:20"
   option-data-capture-enabled: true
-  option-data-capture-strike-range: 2
-  option-data-capture-retention-minutes: 45
+  option-data-capture-strike-range: 1
+  option-data-capture-retention-minutes: 30
+  five-second-candle-enabled: true
+  five-second-candle-retention-days: 180
+  raw-tick-storage-enabled: ${RAW_TICK_STORAGE_ENABLED:false}
+  raw-tick-queue-capacity: 50000
+  raw-tick-batch-size: 1000
+  raw-tick-flush-ms: 1000
+  raw-tick-retention-days: 7
   auto-start-streamer: true
+
+strategy:
+  legacy-vwap-oi-enabled: false
+  vwap-momentum-breakout-enabled: false
+  vwap-momentum-live-evaluation-enabled: true
+  vwap-momentum-live-evaluation-interval-ms: 20000
+  snapshot-pattern-v1-enabled: true
+  trend-up-put-reversion-enabled: true
+  trend-up-put-reversion-one-minute-evaluation-enabled: false
+  trend-up-put-reversion-live-evaluation-enabled: true
+  trend-up-put-reversion-live-evaluation-interval-ms: 5000
+  trend-up-put-reversion-live-confirmation-candles: 3
+  orderflow:
+    enabled: true
+    window-seconds: 30
+    min-score: 60
+    future-bullish-depth-ratio: 1.20
+    future-bearish-depth-ratio: 0.80
+    option-bullish-depth-ratio: 1.10
+    future-bullish-tbq-tsq: 1.10
+    future-bearish-tbq-tsq: 0.90
+    option-bullish-tbq-tsq: 1.10
+    max-future-spread-pct: 0.05
+    max-option-spread-pct: 1.00
+    reject-on-absorption: true
 
 upstox:
   access-token: ${UPSTOX_ACCESS_TOKEN:}

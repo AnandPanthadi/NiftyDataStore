@@ -8,12 +8,16 @@ import com.upstox.feeder.MarketUpdateV3;
 import com.upstox.feeder.constants.Mode;
 import com.yourcompany.niftycapture.cache.LiveMarketCache;
 import com.yourcompany.niftycapture.candle.CandleBuilder;
+import com.yourcompany.niftycapture.candle.FiveSecondCandleBuilder;
 import com.yourcompany.niftycapture.config.MarketDataProperties;
 import com.yourcompany.niftycapture.config.UpstoxProperties;
 import com.yourcompany.niftycapture.marketdata.MarketSessionService;
 import com.yourcompany.niftycapture.mapper.TickMapper;
 import com.yourcompany.niftycapture.model.InstrumentType;
 import com.yourcompany.niftycapture.model.MarketTick;
+import com.yourcompany.niftycapture.orderflow.OrderFlowLiveBuffer;
+import com.yourcompany.niftycapture.persistence.RawTickBuffer;
+import com.yourcompany.niftycapture.persistence.RawTickBatchWriter;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
@@ -42,7 +46,11 @@ public class UpstoxMarketDataStreamerService {
     private final UpstoxSubscriptionManager subscriptionManager;
     private final TickMapper tickMapper;
     private final LiveMarketCache liveMarketCache;
+    private final OrderFlowLiveBuffer orderFlowLiveBuffer;
     private final CandleBuilder candleBuilder;
+    private final FiveSecondCandleBuilder fiveSecondCandleBuilder;
+    private final RawTickBuffer rawTickBuffer;
+    private final RawTickBatchWriter rawTickBatchWriter;
     private final ObjectMapper objectMapper;
     private final Map<String, TickMapper.InstrumentMetadata> metadataByInstrumentKey = new ConcurrentHashMap<>();
     private volatile MarketDataStreamerV3 streamer;
@@ -56,7 +64,11 @@ public class UpstoxMarketDataStreamerService {
             UpstoxSubscriptionManager subscriptionManager,
             TickMapper tickMapper,
             LiveMarketCache liveMarketCache,
+            OrderFlowLiveBuffer orderFlowLiveBuffer,
             CandleBuilder candleBuilder,
+            FiveSecondCandleBuilder fiveSecondCandleBuilder,
+            RawTickBuffer rawTickBuffer,
+            RawTickBatchWriter rawTickBatchWriter,
             ObjectMapper objectMapper
     ) {
         this.marketProperties = marketProperties;
@@ -66,7 +78,11 @@ public class UpstoxMarketDataStreamerService {
         this.subscriptionManager = subscriptionManager;
         this.tickMapper = tickMapper;
         this.liveMarketCache = liveMarketCache;
+        this.orderFlowLiveBuffer = orderFlowLiveBuffer;
         this.candleBuilder = candleBuilder;
+        this.fiveSecondCandleBuilder = fiveSecondCandleBuilder;
+        this.rawTickBuffer = rawTickBuffer;
+        this.rawTickBatchWriter = rawTickBatchWriter;
         this.objectMapper = objectMapper;
         metadataByInstrumentKey.put(marketProperties.spotInstrumentKey(),
                 new TickMapper.InstrumentMetadata(marketProperties.symbol() + " INDEX", marketProperties.symbol(), InstrumentType.INDEX, null, null, null));
@@ -163,6 +179,10 @@ public class UpstoxMarketDataStreamerService {
         status.put("registeredFutureInstrumentKey", registeredFutureInstrumentKey);
         status.put("latestTickKeys", liveMarketCache.latestTicks().stream().map(tick -> tick.instrumentKey()).toList());
         status.put("latestTicks", liveMarketCache.latestTicks().stream().map(this::tickStatus).toList());
+        status.put("rawTickQueueSize", rawTickBuffer.size());
+        status.put("rawTickDropped", rawTickBuffer.droppedTicks());
+        status.put("rawTickAccepted", rawTickBuffer.acceptedTicks());
+        status.put("rawTickStorage", rawTickBatchWriter.stats());
         return status;
     }
 
@@ -192,7 +212,10 @@ public class UpstoxMarketDataStreamerService {
                 TickMapper.InstrumentMetadata metadata = metadataByInstrumentKey.get(entry.getKey());
                 tickMapper.map(entry.getKey(), entry.getValue(), metadata).ifPresent(tick -> {
                     liveMarketCache.putTick(tick);
+                    orderFlowLiveBuffer.onTick(tick);
                     candleBuilder.onTick(tick);
+                    fiveSecondCandleBuilder.onTick(tick);
+                    rawTickBuffer.offer(tick);
                 });
             });
         } catch (Exception ex) {

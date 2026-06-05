@@ -19,4 +19,8 @@ public interface TradingStrategy {
     }
 
     List<StrategyEvaluation> evaluations(NiftyMarketSnapshot snapshot);
+
+    default List<StrategyEvaluation> liveEvaluations(NiftyMarketSnapshot snapshot) {
+        return evaluations(snapshot);
+    }
 }

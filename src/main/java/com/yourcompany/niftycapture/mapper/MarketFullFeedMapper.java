@@ -70,11 +70,31 @@ public class MarketFullFeedMapper {
     }
 
     private static BigDecimal decimal(JsonNode node) {
-        return node.isNumber() ? node.decimalValue() : null;
+        if (node.isNumber()) {
+            return node.decimalValue();
+        }
+        if (node.isTextual() && !node.asText().isBlank()) {
+            try {
+                return new BigDecimal(node.asText());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private static Long longValue(JsonNode node) {
-        return node.isNumber() ? node.longValue() : null;
+        if (node.isNumber()) {
+            return node.longValue();
+        }
+        if (node.isTextual() && !node.asText().isBlank()) {
+            try {
+                return Long.parseLong(node.asText());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private static long longValueOrZero(JsonNode node) {
@@ -87,7 +107,13 @@ public class MarketFullFeedMapper {
             return null;
         }
         try {
-            return node.isNumber() ? Instant.ofEpochMilli(node.longValue()) : Instant.parse(node.asText());
+            if (node.isNumber()) {
+                return Instant.ofEpochMilli(node.longValue());
+            }
+            String value = node.asText();
+            return value.chars().allMatch(Character::isDigit)
+                    ? Instant.ofEpochMilli(Long.parseLong(value))
+                    : Instant.parse(value);
         } catch (RuntimeException ex) {
             return null;
         }
