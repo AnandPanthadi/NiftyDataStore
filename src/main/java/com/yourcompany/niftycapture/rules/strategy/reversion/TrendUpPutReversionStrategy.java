@@ -85,7 +85,7 @@ public class TrendUpPutReversionStrategy implements TradingStrategy {
         require(snapshot.marketRegime() == MarketRegime.TRENDING_UP, "Market regime TRENDING_UP", passed, failed);
         require(futureTbqTsqBelow(snapshot), "Future TBQ/TSQ < 0.7", passed, failed);
         require(rsiAboveThreshold(snapshot.spotRsi()), "Spot RSI > 45", passed, failed);
-        require(peAboveVwap(snapshot.pe()), "PE close above VWAP", passed, failed);
+        require(peAboveVwap(snapshot), "PE close above VWAP", passed, failed);
         return new Score(score(passed, failed), passed, failed);
     }
 
@@ -112,11 +112,13 @@ public class TrendUpPutReversionStrategy implements TradingStrategy {
         return rsi != null && rsi.compareTo(MIN_RSI) > 0;
     }
 
-    private static boolean peAboveVwap(Candle1m pe) {
+    private static boolean peAboveVwap(NiftyMarketSnapshot snapshot) {
+        Candle1m pe = snapshot.pe();
+        BigDecimal ruleVwap = snapshot.peRuleVwap() == null && pe != null ? pe.vwap() : snapshot.peRuleVwap();
         return pe != null
                 && pe.close() != null
-                && pe.vwap() != null
-                && pe.close().compareTo(pe.vwap()) > 0;
+                && ruleVwap != null
+                && pe.close().compareTo(ruleVwap) > 0;
     }
 
     private static BigDecimal score(List<String> passed, List<String> failed) {

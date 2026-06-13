@@ -1,0 +1,10 @@
+variant,candidates,active_days,first_date,last_date,target_first,stop_first,no_hit_20m,win_rate_pct,avg_runup_points,avg_drawdown_points
+current final rules,391,1,2026-06-12,2026-06-12,352,38,1,90.03,28.52,-5.22
+current minus liquidity,989,1,2026-06-12,2026-06-12,872,116,1,88.17,44.61,-5.29
+greeks + final_direction_bias bullish,777,1,2026-06-12,2026-06-12,669,106,2,86.10,28.71,-6.08
+current minus gamma,504,1,2026-06-12,2026-06-12,406,82,16,80.56,25.18,-6.01
+theta relaxed > -20,1527,1,2026-06-12,2026-06-12,1184,342,1,77.54,31.97,-6.97
+current minus theta,1528,2,2026-06-09,2026-06-12,1184,343,1,77.49,31.95,-6.99
+context + broad delta 0.45-0.70 + gamma>=0.0010 + theta>-20,2847,1,2026-06-12,2026-06-12,2103,687,57,73.87,29.12,-7.75
+"all context only, no greeks",3247,2,2026-06-09,2026-06-12,2333,837,77,71.85,27.79,-8.83
+"all greeks only, no context",6215,2,2026-06-11,2026-06-12,2802,2989,424,45.08,19.33,-12.49

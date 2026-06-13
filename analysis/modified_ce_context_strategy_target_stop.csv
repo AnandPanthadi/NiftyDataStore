@@ -1,0 +1,2 @@
+target_points,configured_stop_points,minimum_stop_price,target_formula,stop_loss_formula,win_rule
+10.00,10.00,0.05,entry + 10,"max(entry - 10, 0.05)",target before stop within 20 minutes

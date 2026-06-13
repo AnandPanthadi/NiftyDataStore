@@ -1,0 +1,4 @@
+table_name,rows,first_date,last_date,trading_days
+instrument_5s_candle,243973,2026-06-05,2026-06-12,6
+nifty_1m_market_snapshot,3200,2026-06-02,2026-06-12,9
+trade_signal_journal,199,2026-06-02,2026-06-12,9

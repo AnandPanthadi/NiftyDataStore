@@ -110,13 +110,25 @@ public class UpstoxMarketDataStreamerService {
         }
         ApiClient apiClient = new ApiClient();
         apiClient.setAccessToken(upstoxProperties.accessToken());
-        streamer = new MarketDataStreamerV3(apiClient, subscriptionManager.subscriptions(), mode());
-        streamer.setOnOpenListener(() -> log.info("Upstox MarketDataStreamerV3 websocket opened"));
-        streamer.setOnErrorListener(ex -> log.warn("Upstox MarketDataStreamerV3 websocket error", ex));
-        streamer.setOnCloseListener((code, reason) ->
-                log.warn("Upstox MarketDataStreamerV3 websocket closed with code {} and reason {}", code, reason));
-        streamer.setOnMarketUpdateListener(this::handleMarketUpdate);
-        streamer.connect();
+        MarketDataStreamerV3 newStreamer = new MarketDataStreamerV3(apiClient, subscriptionManager.subscriptions(), mode());
+        newStreamer.setOnOpenListener(() -> log.info("Upstox MarketDataStreamerV3 websocket opened"));
+        newStreamer.setOnErrorListener(ex -> {
+            log.warn("Upstox MarketDataStreamerV3 websocket error", ex);
+            markStreamerDisconnected(newStreamer, "websocket error");
+        });
+        newStreamer.setOnCloseListener((code, reason) -> {
+            log.warn("Upstox MarketDataStreamerV3 websocket closed with code {} and reason {}", code, reason);
+            markStreamerDisconnected(newStreamer, "websocket close code=" + code + " reason=" + reason);
+        });
+        newStreamer.setOnMarketUpdateListener(this::handleMarketUpdate);
+        streamer = newStreamer;
+        try {
+            newStreamer.connect();
+        } catch (RuntimeException ex) {
+            markStreamerDisconnected(newStreamer, "connect failure");
+            log.warn("Unable to connect Upstox MarketDataStreamerV3; scheduled session manager will retry", ex);
+            return;
+        }
         log.info("Started Upstox MarketDataStreamerV3 with mode {} and subscriptions {}", mode(), subscriptionManager.subscriptions());
     }
 
@@ -142,6 +154,14 @@ public class UpstoxMarketDataStreamerService {
         } finally {
             streamer = null;
         }
+    }
+
+    private synchronized void markStreamerDisconnected(MarketDataStreamerV3 expectedStreamer, String reason) {
+        if (streamer != expectedStreamer) {
+            return;
+        }
+        streamer = null;
+        log.info("Marked Upstox MarketDataStreamerV3 disconnected after {}; scheduled session manager will reconnect", reason);
     }
 
     public void subscribe(String instrumentKey) {

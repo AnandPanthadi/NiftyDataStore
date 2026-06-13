@@ -35,6 +35,7 @@ public class FiveSecondCandleBuilder {
     private final ConcurrentMap<String, List<Candle1m>> closedCandlesByInstrument = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Long> previousVolumeByInstrument = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Long> previousOiByInstrument = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, Instant> latestClosedBucketByInstrument = new ConcurrentHashMap<>();
 
     public FiveSecondCandleBuilder(
             MarketDataProperties properties,
@@ -53,6 +54,12 @@ public class FiveSecondCandleBuilder {
             return;
         }
         Instant bucketStart = bucketStart(tick.effectiveTime());
+        Instant latestClosedBucket = latestClosedBucketByInstrument.get(tick.instrumentKey());
+        if (latestClosedBucket != null && !bucketStart.isAfter(latestClosedBucket)) {
+            log.debug("Skipping late tick for already closed 5s candle key={} tickBucket={} latestClosedBucket={}",
+                    tick.instrumentKey(), bucketStart, latestClosedBucket);
+            return;
+        }
         long volumeDelta = volumeDelta(tick);
         activeCandles.compute(new BucketKey(tick.instrumentKey(), bucketStart), (key, existing) -> {
             MutableCandle candle = existing == null ? MutableCandle.from(tick, bucketStart) : existing;
@@ -72,15 +79,23 @@ public class FiveSecondCandleBuilder {
         while (iterator.hasNext()) {
             Map.Entry<BucketKey, MutableCandle> entry = iterator.next();
             if (entry.getKey().bucketStart().isBefore(currentBucket)) {
+                markBucketClosed(entry.getKey());
                 closed.add(entry.getValue().toCandle(this::oiDelta));
                 iterator.remove();
             }
         }
         if (!closed.isEmpty()) {
             closed.forEach(this::addClosedCandle);
-            repository.upsertBatch(closed);
-            log.debug("Persisted {} five-second candles", closed.size());
+            if (properties.fiveSecondCandleStorageEnabled()) {
+                repository.upsertBatch(closed);
+                log.debug("Persisted {} five-second candles", closed.size());
+            }
         }
+    }
+
+    private void markBucketClosed(BucketKey key) {
+        latestClosedBucketByInstrument.compute(key.instrumentKey(), (instrumentKey, current) ->
+                current == null || key.bucketStart().isAfter(current) ? key.bucketStart() : current);
     }
 
     public List<Candle1m> closedCandlesAt(Instant time) {
@@ -107,9 +122,21 @@ public class FiveSecondCandleBuilder {
         return List.copyOf(candles.subList(fromIndex, candles.size()));
     }
 
+    public List<Candle1m> recentClosed(String instrumentKey, int limit) {
+        if (instrumentKey == null || instrumentKey.isBlank() || limit <= 0) {
+            return List.of();
+        }
+        List<Candle1m> candles = closedCandlesByInstrument.get(instrumentKey);
+        if (candles == null || candles.isEmpty()) {
+            return List.of();
+        }
+        int fromIndex = Math.max(0, candles.size() - limit);
+        return List.copyOf(candles.subList(fromIndex, candles.size()));
+    }
+
     @Scheduled(fixedDelay = 3_600_000, initialDelay = 600_000)
     public void cleanupOldCandles() {
-        if (!properties.fiveSecondCandleEnabled()) {
+        if (!properties.fiveSecondCandleEnabled() || !properties.fiveSecondCandleStorageEnabled()) {
             return;
         }
         Instant cutoff = Instant.now().minus(Duration.ofDays(properties.fiveSecondCandleRetentionDays()));

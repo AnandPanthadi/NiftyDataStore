@@ -1,0 +1,4 @@
+bucket,snapshots,avg_spot_close,min_spot_close,max_spot_close,spot_range,avg_future_vs_vwap_points,avg_future_vwap_slope,avg_atm_ce_vwap_slope,avg_bullish_score,avg_bearish_score,mode_final_direction_bias,mode_market_regime,mode_vwap_bias,mode_option_premium_bias,mode_liquidity_bias
+09:15-10:30,75,23375.22,23325.45,23450.50,125.05,13.43,71.3498,5.3080,21.67,37.67,NO_TRADE,RANGE,BEARISH,BEARISH,NEUTRAL
+10:30-13:00,149,23355.96,23316.50,23387.50,71.00,-2.62,-4.7485,-1.9015,8.56,30.03,NO_TRADE,RANGE,BEARISH,NEUTRAL,NEUTRAL
+13:00-15:30,147,23504.91,23323.05,23642.95,319.90,29.35,63.4596,10.2666,72.45,7.65,BULLISH,TRENDING_UP,BULLISH,BULLISH,BULLISH

@@ -43,6 +43,7 @@ public class UpstoxOptionChainClient {
     private final RestClient restClient;
     private final UpstoxInstrumentClient instrumentClient;
     private final UpstoxMarketDataStreamerService streamerService;
+    private final UpstoxIntradayCandleBackfillService candleBackfillService;
     private final MarketSubscriptionRegistry subscriptionRegistry;
     private final OptionChainMapper mapper;
     private final OptionChainSummaryBuilder summaryBuilder;
@@ -60,6 +61,7 @@ public class UpstoxOptionChainClient {
             RestClient.Builder restClientBuilder,
             UpstoxInstrumentClient instrumentClient,
             UpstoxMarketDataStreamerService streamerService,
+            UpstoxIntradayCandleBackfillService candleBackfillService,
             MarketSubscriptionRegistry subscriptionRegistry,
             OptionChainMapper mapper,
             OptionChainSummaryBuilder summaryBuilder,
@@ -71,6 +73,7 @@ public class UpstoxOptionChainClient {
         this.restClient = restClientBuilder.baseUrl(upstoxProperties.baseUrl()).build();
         this.instrumentClient = instrumentClient;
         this.streamerService = streamerService;
+        this.candleBackfillService = candleBackfillService;
         this.subscriptionRegistry = subscriptionRegistry;
         this.mapper = mapper;
         this.summaryBuilder = summaryBuilder;
@@ -98,6 +101,19 @@ public class UpstoxOptionChainClient {
                 spot -> refresh(spot.ltp(), expiryDate),
                 () -> log.warn("Skipping option-chain refresh because latest spot tick is missing for {}",
                         marketProperties.spotInstrumentKey()));
+    }
+
+    @Scheduled(fixedDelay = 5_000)
+    public void bootstrapRefreshAfterFirstSpotTick() {
+        if (!upstoxProperties.hasAccessToken() || cache.latestOptionChainSnapshot().isPresent()) {
+            return;
+        }
+        LocalDate expiryDate = resolveExpiryDate();
+        if (expiryDate == null) {
+            return;
+        }
+        cache.latestTick(marketProperties.spotInstrumentKey())
+                .ifPresent(spot -> refresh(spot.ltp(), expiryDate));
     }
 
     public void refresh(BigDecimal spotClose, LocalDate expiryDate) {
@@ -226,9 +242,9 @@ public class UpstoxOptionChainClient {
         if (instrumentKey == null || instrumentKey.isBlank()) {
             return;
         }
-        streamerService.registerMetadata(instrumentKey,
-                new TickMapper.InstrumentMetadata(optionInstrumentName(optionType, strike, expiryDate),
-                        marketProperties.symbol(), InstrumentType.OPTION, optionType, strike, expiryDate));
+        TickMapper.InstrumentMetadata metadata = optionMetadata(optionType, strike, expiryDate);
+        streamerService.registerMetadata(instrumentKey, metadata);
+        candleBackfillService.backfillToday(instrumentKey, metadata);
         subscriptionRegistry.ensureSubscribedForPurpose(instrumentKey, SubscriptionPurpose.DATA_CAPTURE);
         dataCaptureExpiresAtByInstrumentKey.put(
                 instrumentKey,
@@ -292,9 +308,9 @@ public class UpstoxOptionChainClient {
                     optionType, strike, expiryDate);
             return;
         }
-        streamerService.registerMetadata(instrumentKey,
-                new TickMapper.InstrumentMetadata(optionInstrumentName(optionType, strike, expiryDate),
-                        marketProperties.symbol(), InstrumentType.OPTION, optionType, strike, expiryDate));
+        TickMapper.InstrumentMetadata metadata = optionMetadata(optionType, strike, expiryDate);
+        streamerService.registerMetadata(instrumentKey, metadata);
+        candleBackfillService.backfillToday(instrumentKey, metadata);
         subscriptionRegistry.ensureSubscribedForPurpose(instrumentKey, SubscriptionPurpose.STRATEGY_WATCHLIST);
         log.info("Subscribed ATM {} option {} strike={} expiryDate={} for market data streaming",
                 optionType, instrumentKey, strike, expiryDate);
@@ -304,9 +320,9 @@ public class UpstoxOptionChainClient {
         if (instrumentKey == null || instrumentKey.isBlank()) {
             return;
         }
-        streamerService.registerMetadata(instrumentKey,
-                new TickMapper.InstrumentMetadata(optionInstrumentName(optionType, strike, expiryDate),
-                        marketProperties.symbol(), InstrumentType.OPTION, optionType, strike, expiryDate));
+        TickMapper.InstrumentMetadata metadata = optionMetadata(optionType, strike, expiryDate);
+        streamerService.registerMetadata(instrumentKey, metadata);
+        candleBackfillService.backfillToday(instrumentKey, metadata);
         subscriptionRegistry.ensureSubscribedForPurpose(instrumentKey, SubscriptionPurpose.STRATEGY_WATCHLIST);
         log.info("Reasserted ATM {} option subscription {} strike={} expiryDate={}",
                 optionType, instrumentKey, strike, expiryDate);
@@ -329,5 +345,10 @@ public class UpstoxOptionChainClient {
 
     private String optionInstrumentName(OptionType optionType, BigDecimal strike, LocalDate expiryDate) {
         return "%s %s %s %s".formatted(marketProperties.symbol(), strike, optionType, expiryDate);
+    }
+
+    private TickMapper.InstrumentMetadata optionMetadata(OptionType optionType, BigDecimal strike, LocalDate expiryDate) {
+        return new TickMapper.InstrumentMetadata(optionInstrumentName(optionType, strike, expiryDate),
+                marketProperties.symbol(), InstrumentType.OPTION, optionType, strike, expiryDate);
     }
 }

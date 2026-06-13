@@ -1,0 +1,14 @@
+factor,candidates,target_first,stop_first,no_hit_20m,target_first_rate_pct,lift_vs_baseline,avg_runup_points,avg_drawdown_points
+BULLISH vwap + premium + liquidity,3080,2278,729,73,73.96,1.70,28.52,-7.73
+13:00+ bullish regime + future confirm,4600,3343,1115,142,72.67,1.67,26.64,-8.90
+regime bullish + future confirm + depth>=1.5,1899,1152,587,160,60.66,1.39,18.37,-9.55
+regime bullish + future confirm,11672,7074,3526,1072,60.61,1.39,18.26,-9.47
+regime bullish + future confirm + close>VWAP,5828,3471,1832,525,59.56,1.37,18.27,-9.58
+BULLISH final_direction_bias,13082,7587,4257,1238,58.00,1.33,17.57,-10.18
+TRENDING_UP market_regime,23794,12940,8819,2035,54.38,1.25,17.68,-12.66
+regime bullish + future confirm + volume>=1.5,1997,1042,738,217,52.18,1.20,16.78,-10.75
+regime bullish + future confirm + vol/depth,401,207,157,37,51.62,1.19,17.51,-10.82
+future confirm + CE vwap slope > 0,26855,13299,11386,2170,49.52,1.14,18.08,-13.79
+future above VWAP + slope > 0,34778,16709,15521,2548,48.04,1.10,17.16,-14.07
+13:00-15:05 only,23891,10997,11524,1370,46.03,1.06,18.32,-14.81
+avoid early range/no_trade,60834,27515,26895,6424,45.23,1.04,15.37,-12.61

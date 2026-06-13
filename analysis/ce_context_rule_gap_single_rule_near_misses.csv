@@ -1,0 +1,6 @@
+trade_date_ist,only_failed_rule,target_first_near_misses
+2026-06-12,theta <= -17 or missing,832
+2026-06-12,liquidity_bias not BULLISH,520
+2026-06-12,delta not 0.50-0.65,229
+2026-06-12,option_premium_bias not BULLISH,115
+2026-06-12,gamma < 0.0011 or missing,54

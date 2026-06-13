@@ -1,0 +1,10 @@
+variant,candidates,active_days,first_date,last_date,target_first,stop_first,no_hit_20m,win_rate_pct,avg_runup_points,avg_drawdown_points
+bearish context + tight greeks,2140,3,2026-06-05,2026-06-12,1163,965,12,54.35,19.58,-18.24
+current PE live rules 09:20-11:00,59,5,2026-06-05,2026-06-12,31,23,5,52.54,23.83,-15.65
+bearish context + current greeks,5547,5,2026-06-05,2026-06-12,2707,2669,171,48.80,16.13,-15.29
+final_direction BEARISH + current greeks,8666,5,2026-06-05,2026-06-12,4128,4216,322,47.63,15.56,-18.09
+TRENDING_DOWN + current greeks,10276,5,2026-06-05,2026-06-12,4663,5048,565,45.38,14.40,-14.40
+current PE rules extended 09:20-15:05,179,5,2026-06-05,2026-06-12,81,87,11,45.25,17.10,-16.09
+current greeks only all day,43596,5,2026-06-05,2026-06-12,19190,21737,2669,44.02,14.24,-14.75
+"bearish context only, no greeks",8740,6,2026-06-05,2026-06-12,3844,4355,541,43.98,14.09,-14.93
+bearish context + breakout/volume,60,5,2026-06-05,2026-06-11,25,32,3,41.67,22.18,-14.98

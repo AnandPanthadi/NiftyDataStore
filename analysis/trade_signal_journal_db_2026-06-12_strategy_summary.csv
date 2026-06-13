@@ -1,0 +1,6 @@
+﻿trade_date_ist,strategy_name,trades,closed_trades,open_trades,wins,losses,flat,win_rate_closed_pct,loss_rate_closed_pct,gross_profit_points,gross_loss_points,net_pnl_points,net_pnl_qty,profit_factor
+2026-06-12,vwap-momentum-breakout,13,13,0,10,3,0,76.92,23.08,164.09,-40.73,123.37,8018.73,4.03
+2026-06-12,snapshot-pattern-v1,1,1,0,1,0,0,100.00,0.00,8.60,0.00,8.60,559.00,
+2026-06-12,reel-style-pe,3,3,0,3,0,0,100.00,0.00,6.00,0.00,6.00,390.00,
+2026-06-12,pe-premium-breakout-all-pe,3,3,0,2,1,0,66.67,33.33,12.00,-10.00,2.00,130.00,1.20
+2026-06-12,ce-premium-breakout-all-ce,5,5,0,0,5,0,0.00,100.00,0.00,-50.00,-50.00,-3250.00,0.00

@@ -24,7 +24,7 @@ class SnapshotPatternStrategyTest {
 
     private final SnapshotPatternStrategy strategy = new SnapshotPatternStrategy(
             properties(),
-            new StrategyProperties(false, false, false, true, false, false, false, 3)
+            new StrategyProperties(false, false, false, true, false, false, false, 3, false, false, false, false, false)
     );
 
     @Test
@@ -123,7 +123,13 @@ class SnapshotPatternStrategyTest {
                 null,
                 spotRsi,
                 null,
+                null,
+                null,
                 futureVwapSlope,
+                null,
+                null,
+                null,
+                null,
                 null,
                 null,
                 null,
@@ -212,6 +218,7 @@ class SnapshotPatternStrategyTest {
                 10,
                 120,
                 15,
+                true,
                 30,
                 BigDecimal.valueOf(0.03),
                 BigDecimal.valueOf(0.10),
@@ -234,6 +241,9 @@ class SnapshotPatternStrategyTest {
                 1,
                 30,
                 true,
+                5,
+                true,
+                true,
                 180,
                 false,
                 50000,
@@ -244,3 +254,5 @@ class SnapshotPatternStrategyTest {
         );
     }
 }
+
+

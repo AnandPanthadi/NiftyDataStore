@@ -19,6 +19,7 @@ public class NiftySnapshotJdbcRepository {
             INSERT INTO nifty_1m_market_snapshot (
                 time, symbol, expiry_date, option_expiry_date, atm_strike,
                 spot_open, spot_high, spot_low, spot_close, spot_ema_20, spot_ema_50, spot_ema_200, spot_rsi, spot_trend,
+                future_ema_200, ce_ema_200, pe_ema_200,
                 future_instrument_key, future_instrument_name, future_open, future_high, future_low, future_close, future_volume, future_vwap,
                 future_session_vwap, future_vwap_slope, future_atp, future_oi, future_oi_change, future_spread_pct, future_tbq, future_tsq,
                 future_tbq_tsq_ratio, future_bid_qty_5, future_ask_qty_5, future_bid_qty_30, future_ask_qty_30,
@@ -34,6 +35,7 @@ public class NiftySnapshotJdbcRepository {
             ) VALUES (
                 :time, :symbol, :expiryDate, :optionExpiryDate, :atmStrike,
                 :spotOpen, :spotHigh, :spotLow, :spotClose, :spotEma20, :spotEma50, :spotEma200, :spotRsi, :spotTrend,
+                :futureEma200, :ceEma200, :peEma200,
                 :futureInstrumentKey, :futureInstrumentName, :futureOpen, :futureHigh, :futureLow, :futureClose, :futureVolume, :futureVwap,
                 :futureSessionVwap, :futureVwapSlope, :futureAtp, :futureOi, :futureOiChange, :futureSpreadPct, :futureTbq, :futureTsq,
                 :futureTbqTsqRatio, :futureBidQty5, :futureAskQty5, :futureBidQty30, :futureAskQty30,
@@ -60,6 +62,9 @@ public class NiftySnapshotJdbcRepository {
                 spot_ema_200 = EXCLUDED.spot_ema_200,
                 spot_rsi = EXCLUDED.spot_rsi,
                 spot_trend = EXCLUDED.spot_trend,
+                future_ema_200 = EXCLUDED.future_ema_200,
+                ce_ema_200 = EXCLUDED.ce_ema_200,
+                pe_ema_200 = EXCLUDED.pe_ema_200,
                 future_instrument_key = EXCLUDED.future_instrument_key,
                 future_close = EXCLUDED.future_close,
                 future_instrument_name = EXCLUDED.future_instrument_name,
@@ -173,6 +178,9 @@ public class NiftySnapshotJdbcRepository {
                 .addValue("spotEma200", s.spotEma200())
                 .addValue("spotRsi", s.spotRsi())
                 .addValue("spotTrend", s.spotTrend())
+                .addValue("futureEma200", s.futureEma200())
+                .addValue("ceEma200", s.ceEma200())
+                .addValue("peEma200", s.peEma200())
                 .addValue("futureVwapSlope", s.futureVwapSlope())
                 .addValue("ceVwapSlope", s.ceVwapSlope())
                 .addValue("peVwapSlope", s.peVwapSlope())

@@ -1,0 +1,4 @@
+bucket,candidates,target_first,stop_first,no_hit_20m,target_first_rate_pct,avg_volume_ratio,avg_bid_ask_5_ratio
+09:20-10:30,16,1,14,1,6.25,3.34,2.04
+10:30-13:00,33,4,21,8,12.12,2.81,2.19
+13:00-15:30,89,47,32,10,52.81,2.84,2.46

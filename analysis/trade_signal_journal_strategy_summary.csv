@@ -1,0 +1,6 @@
+strategy_name,trades,closed_trades,open_trades,wins,losses,flat,win_rate_closed_pct,target_results,stop_results,time_exit_results,total_pnl_points,total_pnl_qty_65,avg_pnl_points,median_pnl_points,best_pnl_points,worst_pnl_points,avg_hold_minutes
+reel-style-pe,8,7,1,3,4,0,42.86,3,4,0,5.72,371.96,0.82,-2.70,10.09,-7.56,6.04
+reel-style-ce,8,7,1,2,5,0,28.57,2,5,0,-13.12,-852.88,-1.87,-4.35,10.41,-8.42,3.98
+snapshot-pattern-v1,25,25,0,14,11,0,56.00,7,5,13,-30.10,-1956.50,-1.20,2.00,20.00,-15.00,11.26
+vwap-momentum-breakout,62,62,0,29,33,0,46.77,27,31,4,-34.97,-2272.82,-0.56,-2.73,18.00,-15.00,10.64
+legacy-vwap-oi,51,51,0,20,31,0,39.22,18,30,3,-92.46,-6010.00,-1.81,-9.16,40.24,-17.79,9.46

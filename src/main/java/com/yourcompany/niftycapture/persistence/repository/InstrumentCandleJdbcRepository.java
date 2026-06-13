@@ -57,6 +57,21 @@ public class InstrumentCandleJdbcRepository {
                 iv = EXCLUDED.iv
             """;
 
+    private static final String INSERT_MISSING_SQL = """
+            INSERT INTO instrument_1m_candle (
+                time, instrument_key, instrument_name, symbol, instrument_type, option_type, strike, expiry_date,
+                open, high, low, close, volume, vwap, atp, oi, oi_change, bid, ask, spread_pct,
+                tbq, tsq, tbq_tsq_ratio, bid_qty_5, ask_qty_5, bid_qty_30, ask_qty_30,
+                delta, gamma, theta, vega, iv
+            ) VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?
+            )
+            ON CONFLICT (time, instrument_key) DO NOTHING
+            """;
+
     private final JdbcTemplate jdbcTemplate;
 
     public InstrumentCandleJdbcRepository(JdbcTemplate jdbcTemplate) {
@@ -70,40 +85,7 @@ public class InstrumentCandleJdbcRepository {
         jdbcTemplate.batchUpdate(UPSERT_SQL, new BatchPreparedStatementSetter() {
             @Override
             public void setValues(PreparedStatement ps, int i) throws SQLException {
-                Candle1m c = candles.get(i);
-                int p = 1;
-                JdbcValueBinder.set(ps, p++, c.time());
-                JdbcValueBinder.set(ps, p++, c.instrumentKey());
-                JdbcValueBinder.set(ps, p++, c.instrumentName());
-                JdbcValueBinder.set(ps, p++, c.symbol());
-                JdbcValueBinder.set(ps, p++, c.instrumentType());
-                JdbcValueBinder.set(ps, p++, c.optionType());
-                JdbcValueBinder.set(ps, p++, c.strike());
-                JdbcValueBinder.set(ps, p++, c.expiryDate());
-                JdbcValueBinder.set(ps, p++, c.open());
-                JdbcValueBinder.set(ps, p++, c.high());
-                JdbcValueBinder.set(ps, p++, c.low());
-                JdbcValueBinder.set(ps, p++, c.close());
-                JdbcValueBinder.set(ps, p++, c.volume());
-                JdbcValueBinder.set(ps, p++, c.vwap());
-                JdbcValueBinder.set(ps, p++, c.atp());
-                JdbcValueBinder.set(ps, p++, c.oi());
-                JdbcValueBinder.set(ps, p++, c.oiChange());
-                JdbcValueBinder.set(ps, p++, c.bid());
-                JdbcValueBinder.set(ps, p++, c.ask());
-                JdbcValueBinder.set(ps, p++, c.spreadPct());
-                JdbcValueBinder.set(ps, p++, c.tbq());
-                JdbcValueBinder.set(ps, p++, c.tsq());
-                JdbcValueBinder.set(ps, p++, c.tbqTsqRatio());
-                JdbcValueBinder.set(ps, p++, c.bidQty5());
-                JdbcValueBinder.set(ps, p++, c.askQty5());
-                JdbcValueBinder.set(ps, p++, c.bidQty30());
-                JdbcValueBinder.set(ps, p++, c.askQty30());
-                JdbcValueBinder.set(ps, p++, c.delta());
-                JdbcValueBinder.set(ps, p++, c.gamma());
-                JdbcValueBinder.set(ps, p++, c.theta());
-                JdbcValueBinder.set(ps, p++, c.vega());
-                JdbcValueBinder.set(ps, p++, c.iv());
+                bind(ps, candles.get(i));
             }
 
             @Override
@@ -111,5 +93,58 @@ public class InstrumentCandleJdbcRepository {
                 return candles.size();
             }
         });
+    }
+
+    public int[] insertMissingBatch(List<Candle1m> candles) {
+        if (candles == null || candles.isEmpty()) {
+            return new int[0];
+        }
+        return jdbcTemplate.batchUpdate(INSERT_MISSING_SQL, new BatchPreparedStatementSetter() {
+            @Override
+            public void setValues(PreparedStatement ps, int i) throws SQLException {
+                bind(ps, candles.get(i));
+            }
+
+            @Override
+            public int getBatchSize() {
+                return candles.size();
+            }
+        });
+    }
+
+    private static void bind(PreparedStatement ps, Candle1m c) throws SQLException {
+        int p = 1;
+        JdbcValueBinder.set(ps, p++, c.time());
+        JdbcValueBinder.set(ps, p++, c.instrumentKey());
+        JdbcValueBinder.set(ps, p++, c.instrumentName());
+        JdbcValueBinder.set(ps, p++, c.symbol());
+        JdbcValueBinder.set(ps, p++, c.instrumentType());
+        JdbcValueBinder.set(ps, p++, c.optionType());
+        JdbcValueBinder.set(ps, p++, c.strike());
+        JdbcValueBinder.set(ps, p++, c.expiryDate());
+        JdbcValueBinder.set(ps, p++, c.open());
+        JdbcValueBinder.set(ps, p++, c.high());
+        JdbcValueBinder.set(ps, p++, c.low());
+        JdbcValueBinder.set(ps, p++, c.close());
+        JdbcValueBinder.set(ps, p++, c.volume());
+        JdbcValueBinder.set(ps, p++, c.vwap());
+        JdbcValueBinder.set(ps, p++, c.atp());
+        JdbcValueBinder.set(ps, p++, c.oi());
+        JdbcValueBinder.set(ps, p++, c.oiChange());
+        JdbcValueBinder.set(ps, p++, c.bid());
+        JdbcValueBinder.set(ps, p++, c.ask());
+        JdbcValueBinder.set(ps, p++, c.spreadPct());
+        JdbcValueBinder.set(ps, p++, c.tbq());
+        JdbcValueBinder.set(ps, p++, c.tsq());
+        JdbcValueBinder.set(ps, p++, c.tbqTsqRatio());
+        JdbcValueBinder.set(ps, p++, c.bidQty5());
+        JdbcValueBinder.set(ps, p++, c.askQty5());
+        JdbcValueBinder.set(ps, p++, c.bidQty30());
+        JdbcValueBinder.set(ps, p++, c.askQty30());
+        JdbcValueBinder.set(ps, p++, c.delta());
+        JdbcValueBinder.set(ps, p++, c.gamma());
+        JdbcValueBinder.set(ps, p++, c.theta());
+        JdbcValueBinder.set(ps, p++, c.vega());
+        JdbcValueBinder.set(ps, p++, c.iv());
     }
 }

@@ -1,0 +1,12 @@
+factor,candidates,target_first,stop_first,no_hit_20m,target_first_rate_pct,lift_vs_baseline,avg_runup_points,avg_drawdown_points
+best context + delta/gamma/theta,391,352,38,1,90.03,2.07,28.52,-5.22
+bullish context + gamma>=0.0011,4468,3263,996,209,73.03,1.68,25.83,-7.50
+best context + close top 25%,1186,840,319,27,70.83,1.63,28.36,-8.12
+bullish context + small upper wick,3812,2301,1168,343,60.36,1.39,18.54,-9.57
+bullish context + delta 0.50-0.65,7659,4611,2454,594,60.20,1.38,18.97,-9.93
+bullish context + close top 25%,4158,2490,1294,374,59.88,1.38,18.39,-9.59
+bullish context + VWAP reclaim,5828,3471,1832,525,59.56,1.37,18.27,-9.58
+bullish context + theta>-16,6149,3223,2165,761,52.42,1.20,12.54,-10.51
+bullish context + breakout retest,1231,645,466,120,52.40,1.20,17.54,-10.47
+current CE breakout rules 09:20-10:30,64,24,36,4,37.50,0.86,11.56,-16.50
+all-day breakout + best context/tight greeks,2,0,2,0,0.00,0.00,19.30,-14.45

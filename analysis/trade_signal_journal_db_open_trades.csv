@@ -1,0 +1,1 @@
+id,signal_time,trade_date_ist,strategy_name,setup_type,direction,option_type,strike,instrument_key,instrument_name,entry_price,stop_loss,target_1,target_2,unrealized_pnl_points,unrealized_pnl_qty,unrealized_pnl_pct,monitor_status,monitor_count,reason

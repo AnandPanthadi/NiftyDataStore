@@ -1,0 +1,34 @@
+trade_date_ist,blocker,blocked_winners,missed_basic_winners,pct_of_missed_winners
+2026-06-05,gamma < 0.0011 or missing,6963,6963,100.00
+2026-06-05,liquidity_bias not BULLISH,6963,6963,100.00
+2026-06-05,theta <= -17 or missing,6963,6963,100.00
+2026-06-05,vwap_bias not BULLISH,4921,6963,70.67
+2026-06-05,option_premium_bias not BULLISH,4210,6963,60.46
+2026-06-05,delta not 0.50-0.65,3268,6963,46.93
+2026-06-08,liquidity_bias not BULLISH,6410,6410,100.00
+2026-06-08,theta <= -17 or missing,6410,6410,100.00
+2026-06-08,option_premium_bias not BULLISH,4282,6410,66.80
+2026-06-08,vwap_bias not BULLISH,3879,6410,60.51
+2026-06-08,delta not 0.50-0.65,2673,6410,41.70
+2026-06-09,theta <= -17 or missing,3912,3921,99.77
+2026-06-09,liquidity_bias not BULLISH,3760,3921,95.89
+2026-06-09,option_premium_bias not BULLISH,3695,3921,94.24
+2026-06-09,delta not 0.50-0.65,2781,3921,70.93
+2026-06-09,vwap_bias not BULLISH,1792,3921,45.70
+2026-06-09,gamma < 0.0011 or missing,11,3921,0.28
+2026-06-10,gamma < 0.0011 or missing,4207,4207,100.00
+2026-06-10,liquidity_bias not BULLISH,4207,4207,100.00
+2026-06-10,option_premium_bias not BULLISH,2186,4207,51.96
+2026-06-10,delta not 0.50-0.65,1595,4207,37.91
+2026-06-10,vwap_bias not BULLISH,1098,4207,26.10
+2026-06-11,liquidity_bias not BULLISH,8925,8925,100.00
+2026-06-11,gamma < 0.0011 or missing,8414,8925,94.27
+2026-06-11,option_premium_bias not BULLISH,4732,8925,53.02
+2026-06-11,vwap_bias not BULLISH,4210,8925,47.17
+2026-06-11,delta not 0.50-0.65,3959,8925,44.36
+2026-06-12,liquidity_bias not BULLISH,3906,6304,61.96
+2026-06-12,option_premium_bias not BULLISH,3139,6304,49.79
+2026-06-12,vwap_bias not BULLISH,2661,6304,42.21
+2026-06-12,delta not 0.50-0.65,2350,6304,37.28
+2026-06-12,theta <= -17 or missing,2303,6304,36.53
+2026-06-12,gamma < 0.0011 or missing,787,6304,12.48

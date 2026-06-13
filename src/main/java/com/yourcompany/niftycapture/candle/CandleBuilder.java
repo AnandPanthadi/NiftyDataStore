@@ -28,6 +28,7 @@ public class CandleBuilder {
     private final RollingCandleStore rollingCandleStore;
     private final TimescaleBatchWriter timescaleBatchWriter;
     private final Map<BucketKey, MutableCandle> activeCandles = new ConcurrentHashMap<>();
+    private final Map<String, Instant> latestClosedMinuteByInstrument = new ConcurrentHashMap<>();
 
     public CandleBuilder(
             VolumeDeltaCalculator volumeDeltaCalculator,
@@ -47,6 +48,12 @@ public class CandleBuilder {
             return;
         }
         Instant minute = tick.effectiveTime().truncatedTo(ChronoUnit.MINUTES);
+        Instant latestClosedMinute = latestClosedMinuteByInstrument.get(tick.instrumentKey());
+        if (latestClosedMinute != null && !minute.isAfter(latestClosedMinute)) {
+            log.debug("Skipping late tick for already closed candle key={} tickMinute={} latestClosedMinute={}",
+                    tick.instrumentKey(), minute, latestClosedMinute);
+            return;
+        }
         long volumeDelta = volumeDeltaCalculator.calculateDelta(tick.instrumentKey(), tick.cumulativeVolume(), tick.lastTradedQty());
         activeCandles.compute(new BucketKey(tick.instrumentKey(), minute), (key, existing) -> {
             MutableCandle candle = existing == null ? MutableCandle.from(tick, minute) : existing;
@@ -61,6 +68,7 @@ public class CandleBuilder {
         while (iterator.hasNext()) {
             Map.Entry<BucketKey, MutableCandle> entry = iterator.next();
             if (entry.getKey().minute().isBefore(exclusiveMinute)) {
+                markMinuteClosed(entry.getKey());
                 Candle1m candle = entry.getValue().toCandle(instrumentStateStore);
                 log.info("Closing candle key={} minute={} type={} close={} volume={} oi={}",
                         candle.instrumentKey(), candle.time(), candle.instrumentType(),
@@ -74,6 +82,11 @@ public class CandleBuilder {
             timescaleBatchWriter.writeCandles(closed);
         }
         return closed;
+    }
+
+    private void markMinuteClosed(BucketKey key) {
+        latestClosedMinuteByInstrument.compute(key.instrumentKey(), (instrumentKey, current) ->
+                current == null || key.minute().isAfter(current) ? key.minute() : current);
     }
 
     public List<Candle1m> activeCandlePreviews() {

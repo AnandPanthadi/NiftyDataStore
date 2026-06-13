@@ -47,8 +47,9 @@ market:
   option-vwap-lookback-minutes: 10
   option-chain-max-age-seconds: 120
   feed-max-age-seconds: 15
+  use-session-vwap-for-rules: true
   atm-resubscribe-min-seconds: 30
-  min-future-vwap-distance-pct: 0.03
+  min-future-vwap-distance-pct: 0.01
   min-option-vwap-distance-pct: 0.10
   min-future-vwap-slope-pct: 0.03
   min-option-vwap-slope-pct: 0.08
@@ -68,7 +69,10 @@ market:
   option-data-capture-enabled: true
   option-data-capture-strike-range: 1
   option-data-capture-retention-minutes: 30
+  option-candle-backfill-enabled: true
+  option-historical-backfill-days: 5
   five-second-candle-enabled: true
+  five-second-candle-storage-enabled: ${FIVE_SECOND_CANDLE_STORAGE_ENABLED:true}
   five-second-candle-retention-days: 180
   raw-tick-storage-enabled: ${RAW_TICK_STORAGE_ENABLED:false}
   raw-tick-queue-capacity: 50000
@@ -88,6 +92,14 @@ strategy:
   trend-up-put-reversion-live-evaluation-enabled: true
   trend-up-put-reversion-live-evaluation-interval-ms: 5000
   trend-up-put-reversion-live-confirmation-candles: 3
+  reel-style-ce-enabled: false
+  reel-style-pe-enabled: true
+  pe-premium-breakout-enabled: false
+  pe-premium-breakout-live-evaluation-interval-ms: 5000
+  pe-premium-breakout-all-pe-enabled: true
+  pe-premium-breakout-all-pe-live-evaluation-interval-ms: 5000
+  ce-premium-breakout-all-ce-enabled: true
+  ce-premium-breakout-all-ce-live-evaluation-interval-ms: 5000
   orderflow:
     enabled: true
     window-seconds: 30

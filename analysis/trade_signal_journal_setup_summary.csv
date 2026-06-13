@@ -1,0 +1,12 @@
+strategy_name,setup_type,option_type,trades,closed_trades,open_trades,wins,losses,flat,win_rate_closed_pct,total_pnl_points,total_pnl_qty_65,avg_pnl_points,best_pnl_points,worst_pnl_points,avg_hold_minutes
+vwap-momentum-breakout,VWAP_MOMENTUM_BREAKOUT_CE,CE,47,47,0,24,23,0,51.06,35.60,2314.29,0.76,18.00,-15.00,9.66
+reel-style-pe,EMA_TREND_BOUNCE_PE_1M_TUNED,PE,6,6,0,3,3,0,50.00,11.06,718.58,1.84,10.09,-7.56,6.45
+reel-style-ce,LIQUIDITY_SWEEP_SMC_CE_1M_TUNED,CE,1,1,0,1,0,0,100.00,10.41,676.41,10.41,10.41,10.41,5.00
+reel-style-ce,PERFECT_RETEST_CE_1M_TUNED,CE,1,1,0,0,1,0,0.00,-0.87,-56.55,-0.87,-0.87,-0.87,1.43
+legacy-vwap-oi,BULLISH_CE_MOMENTUM,CE,24,24,0,11,13,0,45.83,-4.53,-294.29,-0.19,40.24,-17.79,7.19
+reel-style-pe,LIQUIDITY_SWEEP_SMC_PE_1M_TUNED,PE,2,1,1,0,1,0,0.00,-5.33,-346.61,-5.33,-5.33,-5.33,3.56
+snapshot-pattern-v1,PE_MORNING_PRESSURE,PE,20,20,0,12,8,0,60.00,-6.15,-399.75,-0.31,20.00,-15.00,10.44
+reel-style-ce,EMA_TREND_BOUNCE_CE_1M_TUNED,CE,6,5,1,1,4,0,20.00,-22.66,-1472.74,-4.53,3.13,-8.42,4.29
+snapshot-pattern-v1,CE_AFTERNOON_RANGE_REVERSAL,CE,5,5,0,2,3,0,40.00,-23.95,-1556.75,-4.79,5.35,-15.00,14.56
+vwap-momentum-breakout,VWAP_MOMENTUM_BREAKOUT_PE,PE,15,15,0,5,10,0,33.33,-70.57,-4587.10,-4.70,15.80,-15.00,13.69
+legacy-vwap-oi,BEARISH_PE_MOMENTUM,PE,27,27,0,9,18,0,33.33,-87.93,-5715.71,-3.26,22.50,-15.00,11.47

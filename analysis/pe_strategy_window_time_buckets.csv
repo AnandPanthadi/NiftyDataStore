@@ -1,0 +1,4 @@
+time_bucket,basic_tradeable_candidates,target_first,stop_first,win_rate_pct,current_rule_extended_candidates,current_rule_extended_winners,current_rule_extended_win_rate_pct,bearish_context_candidates,bearish_context_winners,bearish_context_win_rate_pct
+09:20-11:00,27712,12565,11687,45.34,59,31,52.54,2637,959,36.37
+11:00-13:00,29795,9839,14228,33.02,55,21,38.18,1923,837,43.53
+13:00-15:05,25884,10528,12463,40.67,65,29,44.62,4180,2048,49.00

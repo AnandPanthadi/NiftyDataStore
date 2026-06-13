@@ -43,6 +43,7 @@ class MarketSessionServiceTest {
                 10,
                 60,
                 15,
+                true,
                 30,
                 BigDecimal.valueOf(0.03),
                 BigDecimal.valueOf(0.10),
@@ -65,6 +66,9 @@ class MarketSessionServiceTest {
                 1,
                 30,
                 true,
+                5,
+                true,
+                true,
                 180,
                 false,
                 50000,
@@ -75,3 +79,4 @@ class MarketSessionServiceTest {
         );
     }
 }
+

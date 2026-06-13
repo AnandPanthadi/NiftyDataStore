@@ -37,6 +37,8 @@ public class RuleSignalEngine {
     private static final Logger log = LoggerFactory.getLogger(RuleSignalEngine.class);
     private static final MathContext MC = MathContext.DECIMAL64;
     private static final String SNAPSHOT_PATTERN_STRATEGY = "snapshot-pattern-v1";
+    private static final String PE_PREMIUM_BREAKOUT_ALL_PE_STRATEGY = "pe-premium-breakout-all-pe";
+    private static final String CE_PREMIUM_BREAKOUT_ALL_CE_STRATEGY = "ce-premium-breakout-all-ce";
     private static final Duration SNAPSHOT_PATTERN_MAX_HOLD = Duration.ofMinutes(15);
 
     private final MarketDataProperties properties;
@@ -114,6 +116,9 @@ public class RuleSignalEngine {
         if (!failedFilters.isEmpty()) {
             log.info("LIVE_NO_TRADE strategy={} symbol={} time={} failedFilters={}",
                     strategy.name(), snapshot.symbol(), snapshot.time(), failedFilters);
+            if (persistLiveNoTradeRejection(strategy)) {
+                rejectionRepository.insert(snapshot, failedFilters);
+            }
             return List.of();
         }
 
@@ -306,6 +311,12 @@ public class RuleSignalEngine {
         return !signalLocalTime.isBefore(forceExitTime);
     }
 
+    private static boolean persistLiveNoTradeRejection(TradingStrategy strategy) {
+        return strategy != null
+                && (PE_PREMIUM_BREAKOUT_ALL_PE_STRATEGY.equals(strategy.name())
+                || CE_PREMIUM_BREAKOUT_ALL_CE_STRATEGY.equals(strategy.name()));
+    }
+
     private List<String> noTradeFilters(NiftyMarketSnapshot s) {
         List<String> failed = new ArrayList<>();
         if (s.spot() == null) failed.add("Spot candle missing");
@@ -324,7 +335,7 @@ public class RuleSignalEngine {
         if (!fresh(s.future(), "Future")) failed.add("Future candle stale");
         if (!fresh(s.ce(), "ATM CE")) failed.add("ATM CE candle stale");
         if (!fresh(s.pe(), "ATM PE")) failed.add("ATM PE candle stale");
-        if (tooCloseToVwap(s.future(), properties.minFutureVwapDistancePct())) failed.add("Future too close to VWAP");
+        if (tooCloseToVwap(s.future(), s.futureRuleVwap(), properties.minFutureVwapDistancePct())) failed.add("Future too close to VWAP");
         return failed;
     }
 
@@ -345,15 +356,17 @@ public class RuleSignalEngine {
         return fresh;
     }
 
-    private static boolean tooCloseToVwap(Candle1m candle, BigDecimal minDistancePct) {
-        if (minDistancePct == null || minDistancePct.signum() <= 0 || candle == null || candle.close() == null || candle.vwap() == null || candle.vwap().signum() == 0) {
+    private static boolean tooCloseToVwap(Candle1m candle, BigDecimal vwap, BigDecimal minDistancePct) {
+        BigDecimal referenceVwap = vwap == null && candle != null ? candle.vwap() : vwap;
+        if (minDistancePct == null || minDistancePct.signum() <= 0 || candle == null || candle.close() == null
+                || referenceVwap == null || referenceVwap.signum() == 0) {
             return false;
         }
         BigDecimal distancePct = candle.close()
-                .subtract(candle.vwap())
+                .subtract(referenceVwap)
                 .abs()
                 .multiply(BigDecimal.valueOf(100), MC)
-                .divide(candle.vwap().abs(), MC);
+                .divide(referenceVwap.abs(), MC);
         return distancePct.compareTo(minDistancePct) < 0;
     }
 

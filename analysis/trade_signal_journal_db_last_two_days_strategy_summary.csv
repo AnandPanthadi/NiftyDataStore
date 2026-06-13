@@ -1,0 +1,7 @@
+﻿strategy_name,trades,closed_trades,open_trades,wins,losses,flat,win_rate_closed_pct,loss_rate_closed_pct,gross_profit_points,gross_loss_points,net_pnl_points,net_pnl_qty,profit_factor
+vwap-momentum-breakout,24,24,0,15,9,0,62.50,37.50,253.85,-130.60,123.26,8011.90,1.94
+reel-style-pe,8,8,0,5,3,0,62.50,37.50,72.34,-49.55,22.79,1481.59,1.46
+snapshot-pattern-v1,4,4,0,3,1,0,75.00,25.00,22.90,-15.00,7.90,513.50,1.53
+pe-premium-breakout-all-pe,3,3,0,2,1,0,66.67,33.33,12.00,-10.00,2.00,130.00,1.20
+reel-style-ce,1,1,0,0,1,0,0.00,100.00,0.00,-23.45,-23.45,-1523.93,0.00
+ce-premium-breakout-all-ce,5,5,0,0,5,0,0.00,100.00,0.00,-50.00,-50.00,-3250.00,0.00

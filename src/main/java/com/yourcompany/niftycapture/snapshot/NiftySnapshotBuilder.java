@@ -90,13 +90,19 @@ public class NiftySnapshotBuilder {
 
         Candle1m spot = spotOptional.get();
         Candle1m future = futureOptional.get();
+        if (!currentSessionCandle(spot) || !currentSessionCandle(future)) {
+            log.warn("Cannot build NIFTY {}snapshot because latest spot/future candles are not from today's trading session. "
+                            + "spotTime={} futureTime={} zone={}",
+                    live ? "live " : "", spot.time(), future.time(), properties.zoneId());
+            return Optional.empty();
+        }
         BigDecimal atmStrike = BigDecimal.valueOf(atmOptionSelector.calculateAtmStrike(spot.close(), properties.strikeStep()));
         OptionChainSnapshot optionChain = marketCache.latestOptionChainSnapshot().orElse(null);
         LocalDate optionExpiry = optionChain == null ? properties.optionExpiryDate() : optionChain.expiryDate();
         Optional<Candle1m> ceOptional = source.latestOption(atmStrike, OptionType.CE, optionExpiry);
         Optional<Candle1m> peOptional = source.latestOption(atmStrike, OptionType.PE, optionExpiry);
-        Candle1m ce = ceOptional.orElse(null);
-        Candle1m pe = peOptional.orElse(null);
+        Candle1m ce = ceOptional.filter(this::currentSessionCandle).orElse(null);
+        Candle1m pe = peOptional.filter(this::currentSessionCandle).orElse(null);
         OrderFlowSnapshot futureOrderFlow = orderFlowSnapshotService.snapshot(
                 future.instrumentKey(),
                 orderFlowLiveBuffer.recent(future.instrumentKey())
@@ -113,6 +119,9 @@ public class NiftySnapshotBuilder {
         List<Candle1m> futureVwapHistory = source.recent(future.instrumentKey(), properties.futureVwapLookbackMinutes());
         List<Candle1m> ceVwapHistory = ce == null ? List.of() : source.recent(ce.instrumentKey(), properties.optionVwapLookbackMinutes());
         List<Candle1m> peVwapHistory = pe == null ? List.of() : source.recent(pe.instrumentKey(), properties.optionVwapLookbackMinutes());
+        List<Candle1m> futureIndicatorHistory = source.recent(future.instrumentKey(), 210);
+        List<Candle1m> ceIndicatorHistory = ce == null ? List.of() : source.recent(ce.instrumentKey(), 210);
+        List<Candle1m> peIndicatorHistory = pe == null ? List.of() : source.recent(pe.instrumentKey(), 210);
         List<Candle1m> futureSessionHistory = sessionHistory(source, future);
         List<Candle1m> ceSessionHistory = sessionHistory(source, ce);
         List<Candle1m> peSessionHistory = sessionHistory(source, pe);
@@ -123,13 +132,22 @@ public class NiftySnapshotBuilder {
         BigDecimal futureSessionVwap = vwapCalculator.calculate(futureSessionHistory);
         BigDecimal ceSessionVwap = vwapCalculator.calculate(ceSessionHistory);
         BigDecimal peSessionVwap = vwapCalculator.calculate(peSessionHistory);
+        BigDecimal futureRuleVwap = ruleVwap(futureRollingVwap, futureSessionVwap);
+        BigDecimal ceRuleVwap = ruleVwap(ceRollingVwap, ceSessionVwap);
+        BigDecimal peRuleVwap = ruleVwap(peRollingVwap, peSessionVwap);
         future = withVwap(future, futureRollingVwap);
         ce = withVwap(ce, ceRollingVwap);
         pe = withVwap(pe, peRollingVwap);
+        Candle1m futureForRules = withVwap(future, futureRuleVwap);
+        Candle1m ceForRules = withVwap(ce, ceRuleVwap);
+        Candle1m peForRules = withVwap(pe, peRuleVwap);
 
         BigDecimal ema20 = indicatorCalculator.ema(spotHistory, 20).orElse(null);
         BigDecimal ema50 = indicatorCalculator.ema(spotHistory, 50).orElse(null);
         BigDecimal ema200 = indicatorCalculator.ema(spotHistory, 200).orElse(null);
+        BigDecimal futureEma200 = indicatorCalculator.ema(futureIndicatorHistory, 200).orElse(null);
+        BigDecimal ceEma200 = indicatorCalculator.ema(ceIndicatorHistory, 200).orElse(null);
+        BigDecimal peEma200 = indicatorCalculator.ema(peIndicatorHistory, 200).orElse(null);
         BigDecimal rsi = indicatorCalculator.rsi(spotHistory, 14).orElse(null);
         BigDecimal futureVwapSlope = vwapCalculator.slope(futureVwapHistory);
         BigDecimal ceVwapSlope = vwapCalculator.slope(ceVwapHistory);
@@ -144,11 +162,11 @@ public class NiftySnapshotBuilder {
                 ceOrderFlow == null ? null : ceOrderFlow.bias(),
                 peOrderFlow == null ? null : peOrderFlow.bias());
 
-        MarketRegime regime = marketRegimeClassifier.classify(spot, future, ema20, ema50, futureVwapSlope);
+        MarketRegime regime = marketRegimeClassifier.classify(spot, futureForRules, ema20, ema50, futureVwapSlope);
         DirectionBias futureOrderflowBias = futureOrderflowBias(future);
         String volatilityRegime = volatilityRegime(ce, pe);
-        DirectionBias vwapBias = vwapBias(future, futureVwapSlope);
-        DirectionBias optionPremiumBias = optionPremiumBias(ce, pe, ceVwapSlope, peVwapSlope);
+        DirectionBias vwapBias = vwapBias(futureForRules, futureVwapSlope);
+        DirectionBias optionPremiumBias = optionPremiumBias(ceForRules, peForRules, ceVwapSlope, peVwapSlope);
         DirectionBias oiBias = nearAtmOiBiasEvaluator.evaluate(optionChain, atmStrike);
         DirectionBias liquidityBias = liquidityBias(future, ce, pe);
         BigDecimal bullishScore = score(DirectionBias.BULLISH, vwapBias, optionPremiumBias, oiBias, liquidityBias);
@@ -160,7 +178,9 @@ public class NiftySnapshotBuilder {
         return Optional.of(new NiftyMarketSnapshot(
                 snapshotTime, symbol, future.expiryDate(), optionChain == null ? null : optionChain.expiryDate(), atmStrike, spot, future, ce, pe,
                 ema20, ema50, ema200, rsi, trend(spot, ema20, ema50),
-                futureVwapSlope, ceVwapSlope, peVwapSlope, futureSessionVwap, ceSessionVwap, peSessionVwap, optionChain, regime,
+                futureEma200, ceEma200, peEma200,
+                futureVwapSlope, ceVwapSlope, peVwapSlope, futureSessionVwap, ceSessionVwap, peSessionVwap,
+                futureRuleVwap, ceRuleVwap, peRuleVwap, optionChain, regime,
                 futureOrderFlow, ceOrderFlow, peOrderFlow,
                 futureOrderflowBias, volatilityRegime,
                 vwapBias, oiBias, optionPremiumBias, liquidityBias, finalBias,
@@ -181,6 +201,22 @@ public class NiftySnapshotBuilder {
         ZonedDateTime candleDateTime = candleTime.atZone(properties.zoneId());
         LocalDate sessionDate = candleDateTime.toLocalDate();
         return ZonedDateTime.of(sessionDate, properties.marketOpenTime(), properties.zoneId()).toInstant();
+    }
+
+    private BigDecimal ruleVwap(BigDecimal rollingVwap, BigDecimal sessionVwap) {
+        if (properties.useSessionVwapForRules() && sessionVwap != null) {
+            return sessionVwap;
+        }
+        return rollingVwap;
+    }
+
+    private boolean currentSessionCandle(Candle1m candle) {
+        if (candle == null || candle.time() == null) {
+            return false;
+        }
+        LocalDate candleDate = candle.time().atZone(properties.zoneId()).toLocalDate();
+        LocalDate currentDate = Instant.now().atZone(properties.zoneId()).toLocalDate();
+        return candleDate.equals(currentDate);
     }
 
     private static Candle1m withVwap(Candle1m c, BigDecimal vwap) {

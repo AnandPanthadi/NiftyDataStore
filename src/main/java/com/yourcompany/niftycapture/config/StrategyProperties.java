@@ -11,6 +11,11 @@ public record StrategyProperties(
         boolean trendUpPutReversionEnabled,
         boolean trendUpPutReversionOneMinuteEvaluationEnabled,
         boolean trendUpPutReversionLiveEvaluationEnabled,
-        int trendUpPutReversionLiveConfirmationCandles
+        int trendUpPutReversionLiveConfirmationCandles,
+        boolean reelStyleCeEnabled,
+        boolean reelStylePeEnabled,
+        boolean pePremiumBreakoutEnabled,
+        boolean pePremiumBreakoutAllPeEnabled,
+        boolean cePremiumBreakoutAllCeEnabled
 ) {
 }

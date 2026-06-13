@@ -137,8 +137,8 @@ public class VwapMomentumBreakoutStrategy implements TradingStrategy {
         if (direction == DirectionBias.BULLISH) {
             score += add(snapshot.vwapBias() == DirectionBias.BULLISH, 15, "Future above VWAP with positive slope", passed, failed);
             score += add(positiveSlopePct(futureHistory, properties.minFutureVwapSlopePct()), 10, "Future VWAP slope pct bullish", passed, failed);
-            score += add(optionAboveVwapWithSlope(option, optionHistory), 15, "CE above VWAP with positive slope", passed, failed);
-            score += add(optionVwapDistanceOk(option), 10, "CE VWAP distance sufficient", passed, failed);
+            score += add(optionAboveVwapWithSlope(snapshot, optionType, option, optionHistory), 15, "CE above VWAP with positive slope", passed, failed);
+            score += add(optionVwapDistanceOk(snapshot, optionType, option), 10, "CE VWAP distance sufficient", passed, failed);
             score += add(breaksRecentHigh(spotHistory), 15, "Spot breaks recent high", passed, failed);
             score += add(strongBody(snapshot.spot(), true), 10, "Spot candle has strong bullish body", passed, failed);
             score += add(volumeExpansion(option, optionHistory), 10, "CE volume expansion", passed, failed);
@@ -163,8 +163,8 @@ public class VwapMomentumBreakoutStrategy implements TradingStrategy {
             score += add(snapshot.vwapBias() == DirectionBias.BEARISH || pePullbackReversal,
                     15, "Future below VWAP or PE pullback reversal context", passed, failed);
             score += add(negativeSlopePct(futureHistory, properties.minFutureVwapSlopePct()), 10, "Future VWAP slope pct bearish", passed, failed);
-            score += add(optionAboveVwapWithSlope(option, optionHistory), 15, "PE above VWAP with positive slope", passed, failed);
-            score += add(optionVwapDistanceOk(option), 10, "PE VWAP distance sufficient", passed, failed);
+            score += add(optionAboveVwapWithSlope(snapshot, optionType, option, optionHistory), 15, "PE above VWAP with positive slope", passed, failed);
+            score += add(optionVwapDistanceOk(snapshot, optionType, option), 10, "PE VWAP distance sufficient", passed, failed);
             score += add(breaksRecentLow(spotHistory) || pePullbackReversal,
                     15, "Spot breaks recent low or PE pullback reversal active", passed, failed);
             score += add(strongBody(snapshot.spot(), false) || pePullbackReversal,
@@ -248,24 +248,31 @@ public class VwapMomentumBreakoutStrategy implements TradingStrategy {
         return vwapCalculator.slopePct(candles).compareTo(minimumPct.negate()) <= 0;
     }
 
-    private boolean optionAboveVwapWithSlope(Candle1m option, List<Candle1m> optionHistory) {
+    private boolean optionAboveVwapWithSlope(NiftyMarketSnapshot snapshot, OptionType optionType, Candle1m option, List<Candle1m> optionHistory) {
+        BigDecimal ruleVwap = optionRuleVwap(snapshot, optionType, option);
         return option != null
                 && option.close() != null
-                && option.vwap() != null
-                && option.close().compareTo(option.vwap()) > 0
+                && ruleVwap != null
+                && option.close().compareTo(ruleVwap) > 0
                 && vwapCalculator.slopePct(optionHistory).compareTo(properties.minOptionVwapSlopePct()) >= 0;
     }
 
-    private boolean optionVwapDistanceOk(Candle1m option) {
-        if (option == null || option.close() == null || option.vwap() == null || option.vwap().signum() == 0) {
+    private boolean optionVwapDistanceOk(NiftyMarketSnapshot snapshot, OptionType optionType, Candle1m option) {
+        BigDecimal ruleVwap = optionRuleVwap(snapshot, optionType, option);
+        if (option == null || option.close() == null || ruleVwap == null || ruleVwap.signum() == 0) {
             return false;
         }
         BigDecimal distancePct = option.close()
-                .subtract(option.vwap())
+                .subtract(ruleVwap)
                 .abs()
                 .multiply(ONE_HUNDRED, MC)
-                .divide(option.vwap().abs(), MC);
+                .divide(ruleVwap.abs(), MC);
         return distancePct.compareTo(properties.minOptionVwapDistancePct()) >= 0;
+    }
+
+    private static BigDecimal optionRuleVwap(NiftyMarketSnapshot snapshot, OptionType optionType, Candle1m option) {
+        BigDecimal ruleVwap = optionType == OptionType.CE ? snapshot.ceRuleVwap() : snapshot.peRuleVwap();
+        return ruleVwap != null || option == null ? ruleVwap : option.vwap();
     }
 
     private boolean breaksRecentHigh(List<Candle1m> spotHistory) {

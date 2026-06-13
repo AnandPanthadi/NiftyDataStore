@@ -3,7 +3,7 @@ services:
     image: timescale/timescaledb:latest-pg16
     container_name: nifty-timescaledb
     environment:
-      POSTGRES_DB: trading_db
+      POSTGRES_DB: nifty_market
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:

@@ -1,0 +1,2 @@
+trades,wins,losses,no_hit_20m,win_rate_pct,loss_rate_pct,net_pnl_points,avg_pnl_points,target_points,stop_loss_points,avg_runup_points,avg_drawdown_points,first_date,last_date
+227,201,25,1,88.55,11.01,1760.00,7.75,10.00,10.00,27.80,-5.39,2026-06-12,2026-06-12
