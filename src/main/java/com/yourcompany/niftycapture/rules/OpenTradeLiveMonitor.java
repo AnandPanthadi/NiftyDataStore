@@ -30,6 +30,9 @@ public class OpenTradeLiveMonitor {
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal PE_BREAKEVEN_TRIGGER_POINTS = BigDecimal.valueOf(8);
     private static final BigDecimal PE_PROTECTED_PROFIT_POINTS = BigDecimal.valueOf(2);
+    private static final String REEL_STYLE_PE_STRATEGY = "reel-style-pe";
+    private static final BigDecimal REEL_PE_PROTECTED_MIN_PROFIT_POINTS = BigDecimal.valueOf(5);
+    private static final BigDecimal REEL_PE_PROTECTED_R_MULTIPLIER = BigDecimal.valueOf(0.35);
     private static final String SNAPSHOT_PATTERN_STRATEGY = "snapshot-pattern-v1";
     private static final Duration SNAPSHOT_PATTERN_MAX_HOLD = Duration.ofMinutes(15);
 
@@ -157,17 +160,51 @@ public class OpenTradeLiveMonitor {
         if (trade.target1() != null && marketPrice.compareTo(trade.target1()) >= 0) {
             return Optional.of(new TradeExit("TARGET_1_HIT", trade.target1()));
         }
-        if (trade.optionType() == OptionType.PE && maxFavorablePnl != null
-                && maxFavorablePnl.compareTo(PE_BREAKEVEN_TRIGGER_POINTS) >= 0) {
-            BigDecimal protectedExitPrice = trade.entryPrice().add(PE_PROTECTED_PROFIT_POINTS);
-            if (marketPrice.compareTo(protectedExitPrice) <= 0) {
-                return Optional.of(new TradeExit("TARGET_PE_PROTECTIVE_HIT", protectedExitPrice));
+        if (trade.optionType() == OptionType.PE) {
+            Optional<TradeExit> protectiveExit = protectivePeExit(trade, marketPrice, maxFavorablePnl);
+            if (protectiveExit.isPresent()) {
+                return protectiveExit;
             }
         }
         if (trade.stopLoss() != null && marketPrice.compareTo(trade.stopLoss()) <= 0) {
             return Optional.of(new TradeExit("STOP_LOSS_HIT", trade.stopLoss()));
         }
         return Optional.empty();
+    }
+
+    private static Optional<TradeExit> protectivePeExit(
+            TradeSignalJournalJdbcRepository.OpenTrade trade,
+            BigDecimal marketPrice,
+            BigDecimal maxFavorablePnl
+    ) {
+        if (maxFavorablePnl == null) {
+            return Optional.empty();
+        }
+        BigDecimal protectedProfit = protectedPeProfitPoints(trade);
+        BigDecimal trigger = max(PE_BREAKEVEN_TRIGGER_POINTS, protectedProfit);
+        if (maxFavorablePnl.compareTo(trigger) < 0) {
+            return Optional.empty();
+        }
+
+        BigDecimal protectedExitPrice = trade.entryPrice().add(protectedProfit);
+        if (marketPrice.compareTo(protectedExitPrice) <= 0) {
+            return Optional.of(new TradeExit("TARGET_PE_PROTECTIVE_HIT", protectedExitPrice));
+        }
+        return Optional.empty();
+    }
+
+    private static BigDecimal protectedPeProfitPoints(TradeSignalJournalJdbcRepository.OpenTrade trade) {
+        if (!REEL_STYLE_PE_STRATEGY.equals(trade.strategyName())) {
+            return PE_PROTECTED_PROFIT_POINTS;
+        }
+        if (trade.stopLoss() == null) {
+            return REEL_PE_PROTECTED_MIN_PROFIT_POINTS;
+        }
+        BigDecimal stopRisk = trade.entryPrice().subtract(trade.stopLoss());
+        if (stopRisk.signum() <= 0) {
+            return REEL_PE_PROTECTED_MIN_PROFIT_POINTS;
+        }
+        return max(REEL_PE_PROTECTED_MIN_PROFIT_POINTS, stopRisk.multiply(REEL_PE_PROTECTED_R_MULTIPLIER));
     }
 
     private boolean forceExitDue(Instant monitorTime) {

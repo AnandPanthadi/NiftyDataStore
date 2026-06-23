@@ -98,8 +98,10 @@ strategy:
   pe-premium-breakout-live-evaluation-interval-ms: 5000
   pe-premium-breakout-all-pe-enabled: true
   pe-premium-breakout-all-pe-live-evaluation-interval-ms: 5000
-  ce-premium-breakout-all-ce-enabled: true
+  ce-premium-breakout-all-ce-enabled: false
   ce-premium-breakout-all-ce-live-evaluation-interval-ms: 5000
+  volume-profile-ce-orderflow-enabled: true
+  volume-profile-ce-orderflow-live-evaluation-interval-ms: 5000
   orderflow:
     enabled: true
     window-seconds: 30

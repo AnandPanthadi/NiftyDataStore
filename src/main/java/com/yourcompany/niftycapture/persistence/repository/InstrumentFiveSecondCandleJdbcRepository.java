@@ -1,18 +1,30 @@
 package com.yourcompany.niftycapture.persistence.repository;
 
 import com.yourcompany.niftycapture.model.Candle1m;
+import com.yourcompany.niftycapture.model.InstrumentType;
+import com.yourcompany.niftycapture.model.OptionType;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public class InstrumentFiveSecondCandleJdbcRepository {
+
+    private static final String SELECT_COLUMNS = """
+            time, instrument_key, instrument_name, symbol, instrument_type, option_type, strike, expiry_date,
+            open, high, low, close, volume, vwap, atp, oi, oi_change, bid, ask, spread_pct,
+            tbq, tsq, tbq_tsq_ratio, bid_qty_5, ask_qty_5, bid_qty_30, ask_qty_30,
+            delta, gamma, theta, vega, iv
+            """;
 
     private static final String UPSERT_SQL = """
             INSERT INTO instrument_5s_candle (
@@ -117,5 +129,82 @@ public class InstrumentFiveSecondCandleJdbcRepository {
 
     public int deleteBefore(Instant cutoff) {
         return jdbcTemplate.update("DELETE FROM instrument_5s_candle WHERE time < ?", Timestamp.from(cutoff));
+    }
+
+    public Optional<Instant> latestTime(String instrumentKey) {
+        Timestamp timestamp = jdbcTemplate.queryForObject(
+                "SELECT max(time) FROM instrument_5s_candle WHERE instrument_key = ?",
+                Timestamp.class,
+                instrumentKey
+        );
+        return timestamp == null ? Optional.empty() : Optional.of(timestamp.toInstant());
+    }
+
+    public List<Candle1m> findByInstrumentBetween(String instrumentKey, Instant fromExclusive, Instant toInclusive) {
+        return jdbcTemplate.query("""
+                        SELECT %s
+                        FROM instrument_5s_candle
+                        WHERE instrument_key = ?
+                          AND time > ?
+                          AND time <= ?
+                        ORDER BY time ASC
+                        """.formatted(SELECT_COLUMNS),
+                InstrumentFiveSecondCandleJdbcRepository::mapCandle,
+                instrumentKey,
+                Timestamp.from(fromExclusive),
+                Timestamp.from(toInclusive)
+        );
+    }
+
+    private static Candle1m mapCandle(ResultSet rs, int rowNum) throws SQLException {
+        return new Candle1m(
+                rs.getTimestamp("time").toInstant(),
+                rs.getString("instrument_key"),
+                rs.getString("instrument_name"),
+                rs.getString("symbol"),
+                enumValue(rs, "instrument_type", InstrumentType.class),
+                enumValue(rs, "option_type", OptionType.class),
+                rs.getBigDecimal("strike"),
+                localDate(rs, "expiry_date"),
+                rs.getBigDecimal("open"),
+                rs.getBigDecimal("high"),
+                rs.getBigDecimal("low"),
+                rs.getBigDecimal("close"),
+                longValue(rs, "volume"),
+                rs.getBigDecimal("vwap"),
+                rs.getBigDecimal("atp"),
+                longValue(rs, "oi"),
+                longValue(rs, "oi_change"),
+                rs.getBigDecimal("bid"),
+                rs.getBigDecimal("ask"),
+                rs.getBigDecimal("spread_pct"),
+                longValue(rs, "tbq"),
+                longValue(rs, "tsq"),
+                rs.getBigDecimal("tbq_tsq_ratio"),
+                longValue(rs, "bid_qty_5"),
+                longValue(rs, "ask_qty_5"),
+                longValue(rs, "bid_qty_30"),
+                longValue(rs, "ask_qty_30"),
+                rs.getBigDecimal("delta"),
+                rs.getBigDecimal("gamma"),
+                rs.getBigDecimal("theta"),
+                rs.getBigDecimal("vega"),
+                rs.getBigDecimal("iv")
+        );
+    }
+
+    private static Long longValue(ResultSet rs, String column) throws SQLException {
+        long value = rs.getLong(column);
+        return rs.wasNull() ? null : value;
+    }
+
+    private static LocalDate localDate(ResultSet rs, String column) throws SQLException {
+        java.sql.Date value = rs.getDate(column);
+        return value == null ? null : value.toLocalDate();
+    }
+
+    private static <T extends Enum<T>> T enumValue(ResultSet rs, String column, Class<T> type) throws SQLException {
+        String value = rs.getString(column);
+        return value == null || value.isBlank() ? null : Enum.valueOf(type, value);
     }
 }

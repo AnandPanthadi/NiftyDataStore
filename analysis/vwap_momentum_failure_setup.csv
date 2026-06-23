@@ -1,0 +1,3 @@
+setup_type,option_type,trades,wins,losses,win_rate_pct,target_hits,stop_hits,time_exits,net_pnl_points,net_pnl_qty,avg_pnl_points,avg_risk_points,avg_target1_points,avg_mfe_points,avg_mae_points
+VWAP_MOMENTUM_BREAKOUT_CE,CE,96,46,50,47.92,44,47,5,82.20,5343.05,0.86,10.74,12.89,7.34,-6.23
+VWAP_MOMENTUM_BREAKOUT_PE,PE,21,7,14,33.33,7,14,0,-87.75,-5703.87,-4.18,11.27,13.53,6.60,-9.26

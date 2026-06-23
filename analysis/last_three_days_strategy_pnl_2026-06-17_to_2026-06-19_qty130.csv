@@ -1,0 +1,6 @@
+"strategy_name","trades","closed_trades","open_trades","wins","losses","flat","win_rate_closed_pct","gross_profit_points","gross_loss_points","net_pnl_points","net_pnl_qty_65","net_pnl_qty_130"
+"pe-premium-breakout-all-pe","8","8","0","6","2","0","75","60","-20","40","2600","5200"
+"volume-profile-ce-orderflow","18","18","0","10","8","0","55.56","100","-80","20","1300","2600"
+"ce-premium-breakout-all-ce","1","1","0","0","1","0","0","0","-10","-10","-650","-1300"
+"vwap-momentum-breakout","16","16","0","6","10","0","37.5","85.05","-101.65","-16.59","-1078.67","-2156.7"
+"reel-style-pe","15","15","0","8","7","0","53.33","85.2","-134.97","-49.77","-3235.04","-6470.1"

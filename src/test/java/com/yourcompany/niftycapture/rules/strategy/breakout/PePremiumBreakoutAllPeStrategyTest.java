@@ -251,6 +251,7 @@ class PePremiumBreakoutAllPeStrategyTest {
                 false,
                 false,
                 allPeEnabled,
+                false,
                 false
         );
     }

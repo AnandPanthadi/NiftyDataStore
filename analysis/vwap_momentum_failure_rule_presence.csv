@@ -1,0 +1,10 @@
+rule_name,trades,wins,losses,net_pnl_points
+Future bid depth imbalance bullish,26,12,14,73.32
+CE bid depth imbalance bullish,37,18,19,32.18
+Late PE future sell-side orderflow very strong,2,2,0,27.91
+CE live premium buying pressure,25,11,14,13.06
+CE volume expansion,39,19,20,11.86
+PE pullback reversal before 12:00 IST,1,1,0,2.00
+Live orderflow confirms PE buy,2,1,1,-3.23
+PE option orderflow strong,13,4,9,-44.61
+PE future sell-side orderflow strong,13,4,9,-44.61

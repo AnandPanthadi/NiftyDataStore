@@ -41,8 +41,9 @@ public class ReelStylePeStrategy implements TradingStrategy {
     private static final int LEVEL_LOOKBACK_5M = 12;
     private static final int CHOCH_WINDOW_5M = 3;
     private static final int RETEST_WINDOW_5M = 6;
-    private static final LocalTime ENTRY_START_TIME = LocalTime.of(9, 20);
-    private static final LocalTime ENTRY_END_TIME = LocalTime.of(15, 5);
+    private static final boolean LIQUIDITY_SWEEP_ENABLED = false;
+    private static final LocalTime ENTRY_START_TIME = LocalTime.of(10, 0);
+    private static final LocalTime ENTRY_END_TIME = LocalTime.of(14, 30);
     private static final MathContext MC = MathContext.DECIMAL64;
 
     private final MarketDataProperties marketProperties;
@@ -102,7 +103,7 @@ public class ReelStylePeStrategy implements TradingStrategy {
         List<String> passed = new ArrayList<>();
         List<String> failed = new ArrayList<>();
         require(basePeFilters(snapshot), "PE base liquidity filters", passed, failed);
-        require(timeAllowed(snapshot), "Entry time 09:20-15:05 IST", passed, failed);
+        require(timeAllowed(snapshot), "Entry time 10:00-14:30 IST", passed, failed);
         require(!bearishVwapBullishLiquidityConflict(snapshot), "No BEARISH VWAP with BULLISH liquidity conflict", passed, failed);
 
         List<Candle1m> spotHistory = spotHistory(snapshot, EMA_HISTORY);
@@ -124,8 +125,12 @@ public class ReelStylePeStrategy implements TradingStrategy {
     private Score liquiditySweep(NiftyMarketSnapshot snapshot) {
         List<String> passed = new ArrayList<>();
         List<String> failed = new ArrayList<>();
+        if (!LIQUIDITY_SWEEP_ENABLED) {
+            failed.add("PE liquidity sweep disabled: DB history shows negative edge");
+            return new Score(BigDecimal.ZERO, passed, failed);
+        }
         require(basePeFilters(snapshot), "PE base liquidity filters", passed, failed);
-        require(timeAllowed(snapshot), "Entry time 09:20-15:05 IST", passed, failed);
+        require(timeAllowed(snapshot), "Entry time 10:00-14:30 IST", passed, failed);
         require(snapshot.marketRegime() == MarketRegime.RANGE, "Market regime RANGE", passed, failed);
 
         List<FiveMinuteCandle> future5m = completeFutureFiveMinuteCandles(snapshot);
@@ -140,7 +145,7 @@ public class ReelStylePeStrategy implements TradingStrategy {
         List<String> passed = new ArrayList<>();
         List<String> failed = new ArrayList<>();
         require(basePeFilters(snapshot), "PE base liquidity filters", passed, failed);
-        require(timeAllowed(snapshot), "Entry time 09:20-15:05 IST", passed, failed);
+        require(timeAllowed(snapshot), "Entry time 10:00-14:30 IST", passed, failed);
         require(snapshot.marketRegime() == MarketRegime.RANGE, "Market regime RANGE", passed, failed);
 
         List<FiveMinuteCandle> future5m = completeFutureFiveMinuteCandles(snapshot);
@@ -202,7 +207,7 @@ public class ReelStylePeStrategy implements TradingStrategy {
             return false;
         }
         LocalTime time = snapshot.time().atZone(marketProperties.zoneId()).toLocalTime();
-        return !time.isBefore(ENTRY_START_TIME) && !time.isAfter(ENTRY_END_TIME);
+        return !time.isBefore(ENTRY_START_TIME) && time.isBefore(ENTRY_END_TIME);
     }
 
     private static boolean bearishVwapBullishLiquidityConflict(NiftyMarketSnapshot snapshot) {

@@ -1,0 +1,8 @@
+strategy_name,trades,wins,losses,flat,win_rate_pct,gross_profit_points,gross_loss_points,net_pnl_points,net_pnl_qty,avg_pnl_points,best_pnl_points,worst_pnl_points,avg_hold_minutes
+ce-premium-breakout-all-ce,250,203,47,0,81.20,2030.00,-460.25,1569.75,102033.75,6.28,10.00,-10.00,6.19
+vwap-momentum-breakout,548,307,241,0,56.02,4268.96,-2815.97,1452.99,94444.42,2.65,25.69,-15.00,19.86
+snapshot-pattern-v1,210,115,94,1,54.76,989.00,-886.65,102.35,6652.75,0.49,20.00,-15.00,12.39
+pe-premium-breakout-all-pe,90,52,38,0,57.78,456.00,-380.00,76.00,4940.00,0.84,10.00,-10.00,13.62
+volume-profile-ce-orderflow,210,106,104,0,50.48,1060.00,-1032.50,27.50,1787.50,0.13,10.00,-10.00,10.50
+reel-style-pe,231,155,76,0,67.10,1274.42,-1370.55,-96.13,-6248.60,-0.42,32.25,-26.11,16.94
+reel-style-ce,90,38,52,0,42.22,688.94,-804.34,-115.40,-7501.32,-1.28,45.99,-29.19,27.62

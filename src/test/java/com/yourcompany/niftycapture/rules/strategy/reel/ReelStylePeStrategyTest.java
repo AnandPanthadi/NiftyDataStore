@@ -72,6 +72,28 @@ class ReelStylePeStrategyTest {
     }
 
     @Test
+    void rejectsEmaBounceBeforeTenIst() {
+        RollingCandleStore store = new RollingCandleStore();
+        Instant base = Instant.parse("2026-06-05T03:25:00Z");
+        for (int i = 0; i < 58; i++) {
+            BigDecimal close = BigDecimal.valueOf(200 - i);
+            store.add(candle(base.plusSeconds(i * 60L), "NSE_INDEX|NIFTY", InstrumentType.INDEX, null,
+                    close, close.add(BigDecimal.ONE), close.subtract(BigDecimal.ONE), close));
+        }
+        Candle1m previous = candle(base.plusSeconds(58 * 60L), "NSE_INDEX|NIFTY", InstrumentType.INDEX, null,
+                BigDecimal.valueOf(140), BigDecimal.valueOf(180), BigDecimal.valueOf(138), BigDecimal.valueOf(142));
+        Candle1m current = candle(base.plusSeconds(59 * 60L), "NSE_INDEX|NIFTY", InstrumentType.INDEX, null,
+                BigDecimal.valueOf(143), BigDecimal.valueOf(144), BigDecimal.valueOf(134), BigDecimal.valueOf(135));
+        store.add(previous);
+
+        ReelStylePeStrategy strategy = strategy(store, true);
+        StrategyEvaluation evaluation = strategy.evaluations(snapshot(current, DirectionBias.NEUTRAL, DirectionBias.NEUTRAL)).getFirst();
+
+        assertThat(evaluation.accepted()).isFalse();
+        assertThat(evaluation.failedRules()).contains("Entry time 10:00-14:30 IST");
+    }
+
+    @Test
     void returnsNoEvaluationsWhenDisabled() {
         ReelStylePeStrategy strategy = strategy(new RollingCandleStore(), false);
 
@@ -90,6 +112,7 @@ class ReelStylePeStrategyTest {
                 3,
                 false,
                 enabled,
+                false,
                 false,
                 false,
                 false

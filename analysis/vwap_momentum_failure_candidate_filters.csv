@@ -1,0 +1,12 @@
+filter_name,kept_trades,kept_wins,kept_losses,kept_win_rate_pct,kept_net_pnl_points,pnl_delta_vs_all_points,filtered_trades,filtered_pnl_points
+CE TRENDING_UP + decisive OI/liquidity,64,36,28,56.25,185.84,191.39,53,-191.39
+Optimized current patch,64,36,28,56.25,185.84,191.39,53,-191.39
+CE TRENDING_UP only,70,37,33,52.86,164.10,169.65,47,-169.65
+CE only,96,46,50,47.92,82.20,87.75,21,-87.75
+CE after 10:30 only,73,36,37,49.32,67.74,73.29,44,-73.29
+CE before 13:30 only,61,32,29,52.46,59.24,64.79,56,-64.79
+CE with live premium buying pressure,25,11,14,44.00,13.06,18.61,92,-18.61
+CE with volume expansion,39,19,20,48.72,11.86,17.42,78,-17.42
+PE only pullback reversal,1,1,0,100.00,2.00,7.55,116,-7.55
+PE only live orderflow confirm,2,1,1,50.00,-3.23,2.32,115,-2.32
+PE only,21,7,14,33.33,-87.75,-82.20,96,82.20

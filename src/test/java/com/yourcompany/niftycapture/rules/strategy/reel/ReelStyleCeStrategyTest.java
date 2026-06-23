@@ -91,6 +91,7 @@ class ReelStyleCeStrategyTest {
                 false,
                 false,
                 false,
+                false,
                 false
         ), store, new IndicatorCalculator());
     }

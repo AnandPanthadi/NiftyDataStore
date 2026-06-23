@@ -83,6 +83,9 @@ public class RuleSignalEngine {
             rejectionRepository.insert(snapshot, failedFilters);
             return List.of();
         }
+        if (globalOpenTradeBlocksEntries(snapshot)) {
+            return List.of();
+        }
 
         List<TradeSignal> signals = new ArrayList<>();
         for (TradingStrategy strategy : strategies) {
@@ -121,6 +124,9 @@ public class RuleSignalEngine {
             }
             return List.of();
         }
+        if (globalOpenTradeBlocksLiveEntries(snapshot, liveCandlePreviews)) {
+            return List.of();
+        }
 
         Optional<TradeSignalJournalJdbcRepository.OpenTrade> openTrade = signalRepository.findOpenTrade(snapshot.symbol(), strategy.name());
         if (openTrade.isPresent() && closeIfTargetOrStopHitLive(openTrade.get(), liveCandlePreviews).isEmpty()) {
@@ -144,6 +150,32 @@ public class RuleSignalEngine {
         return signalIfCooldownAllows(signal(snapshot, strategy, candidate.get()), List.of())
                 .map(signal -> List.of(signal))
                 .orElseGet(List::of);
+    }
+
+    private boolean globalOpenTradeBlocksEntries(NiftyMarketSnapshot snapshot) {
+        Optional<TradeSignalJournalJdbcRepository.OpenTrade> openTrade = signalRepository.findOpenTrade(snapshot.symbol());
+        if (openTrade.isEmpty()) {
+            return false;
+        }
+        if (closeIfTargetOrStopHit(openTrade.get()).isPresent()) {
+            return false;
+        }
+        log.info("Skipping all new signals because global open trade id={} strategy={} direction={} instrumentKey={} is still OPEN",
+                openTrade.get().id(), openTrade.get().strategyName(), openTrade.get().direction(), openTrade.get().instrumentKey());
+        return true;
+    }
+
+    private boolean globalOpenTradeBlocksLiveEntries(NiftyMarketSnapshot snapshot, List<Candle1m> liveCandlePreviews) {
+        Optional<TradeSignalJournalJdbcRepository.OpenTrade> openTrade = signalRepository.findOpenTrade(snapshot.symbol());
+        if (openTrade.isEmpty()) {
+            return false;
+        }
+        if (closeIfTargetOrStopHitLive(openTrade.get(), liveCandlePreviews).isPresent()) {
+            return false;
+        }
+        log.info("Skipping all live new signals because global open trade id={} strategy={} direction={} instrumentKey={} is still OPEN",
+                openTrade.get().id(), openTrade.get().strategyName(), openTrade.get().direction(), openTrade.get().instrumentKey());
+        return true;
     }
 
     private Optional<TradeExit> closeIfTargetOrStopHitLive(TradeSignalJournalJdbcRepository.OpenTrade trade, List<Candle1m> liveCandlePreviews) {
@@ -265,6 +297,18 @@ public class RuleSignalEngine {
     }
 
     private Optional<TradeSignal> signalIfCooldownAllows(TradeSignal signal, List<TradeSignal> pendingSignals) {
+        if (!pendingSignals.isEmpty()) {
+            log.info("Skipping strategy={} {} signal at {} because another signal is already pending for this evaluation cycle",
+                    signal.strategyName(), signal.direction(), signal.signalTime());
+            return Optional.empty();
+        }
+        Optional<TradeSignalJournalJdbcRepository.OpenTrade> globalOpenTrade = signalRepository.findOpenTrade(signal.symbol());
+        if (globalOpenTrade.isPresent()) {
+            log.info("Skipping strategy={} {} signal at {} because global open trade id={} strategy={} instrumentKey={} is still OPEN",
+                    signal.strategyName(), signal.direction(), signal.signalTime(), globalOpenTrade.get().id(),
+                    globalOpenTrade.get().strategyName(), globalOpenTrade.get().instrumentKey());
+            return Optional.empty();
+        }
         if (newEntriesBlocked(signal.signalTime())) {
             log.info("Skipping strategy={} {} signal at {} because new entries are blocked at or after force exit time {}",
                     signal.strategyName(), signal.direction(), signal.signalTime(), properties.forceExitTime());

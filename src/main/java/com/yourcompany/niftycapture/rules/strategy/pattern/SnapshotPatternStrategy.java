@@ -31,6 +31,7 @@ public class SnapshotPatternStrategy implements TradingStrategy {
     private static final BigDecimal CE_MAX_RSI = BigDecimal.valueOf(72);
     private static final BigDecimal PE_MAX_FUTURE_TBQ_TSQ_RATIO = BigDecimal.valueOf(0.7);
     private static final BigDecimal PE_HIGH_RSI = BigDecimal.valueOf(45);
+    private static final boolean CE_AFTERNOON_RANGE_REVERSAL_ENABLED = false;
     private static final LocalTime CE_START_TIME = LocalTime.NOON;
     private static final LocalTime CE_END_TIME = LocalTime.of(14, 30);
     private static final LocalTime PE_END_TIME = LocalTime.NOON;
@@ -76,6 +77,10 @@ public class SnapshotPatternStrategy implements TradingStrategy {
     private PatternScore ceAfternoonRangeReversal(NiftyMarketSnapshot snapshot) {
         List<String> passed = new ArrayList<>();
         List<String> failed = new ArrayList<>();
+        if (!CE_AFTERNOON_RANGE_REVERSAL_ENABLED) {
+            failed.add("CE afternoon range reversal disabled: DB history shows negative edge");
+            return new PatternScore(BigDecimal.ZERO, passed, failed);
+        }
         require(snapshot.ce() != null && snapshot.ce().close() != null, "CE candle close available", passed, failed);
         require(timeInRange(snapshot, CE_START_TIME, CE_END_TIME), "CE time 12:00-14:30 IST", passed, failed);
         require(snapshot.marketRegime() == MarketRegime.RANGE, "Market regime RANGE", passed, failed);

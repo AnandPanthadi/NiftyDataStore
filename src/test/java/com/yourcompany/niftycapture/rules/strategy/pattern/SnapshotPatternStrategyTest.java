@@ -24,11 +24,11 @@ class SnapshotPatternStrategyTest {
 
     private final SnapshotPatternStrategy strategy = new SnapshotPatternStrategy(
             properties(),
-            new StrategyProperties(false, false, false, true, false, false, false, 3, false, false, false, false, false)
+            new StrategyProperties(false, false, false, true, false, false, false, 3, false, false, false, false, false, false)
     );
 
     @Test
-    void acceptsCeAfternoonRangeReversalWithFixedRisk() {
+    void rejectsCeAfternoonRangeReversalBecauseDbEdgeIsNegative() {
         NiftyMarketSnapshot snapshot = snapshot(
                 Instant.parse("2026-06-04T06:45:00Z"),
                 MarketRegime.RANGE,
@@ -40,11 +40,8 @@ class SnapshotPatternStrategyTest {
         List<StrategyEvaluation> evaluations = strategy.evaluations(snapshot);
 
         StrategyEvaluation ce = evaluations.getFirst();
-        assertThat(ce.accepted()).isTrue();
-        assertThat(ce.candidate().setupType()).isEqualTo("CE_AFTERNOON_RANGE_REVERSAL");
-        assertThat(ce.candidate().stopLossOverride()).isEqualByComparingTo("162.00");
-        assertThat(ce.candidate().target1Override()).isEqualByComparingTo("197.00");
-        assertThat(ce.candidate().target2Override()).isEqualByComparingTo("197.00");
+        assertThat(ce.accepted()).isFalse();
+        assertThat(ce.failedRules()).contains("CE afternoon range reversal disabled: DB history shows negative edge");
     }
 
     @Test
@@ -125,8 +122,8 @@ class SnapshotPatternStrategyTest {
                 null,
                 null,
                 null,
-                futureVwapSlope,
                 null,
+                futureVwapSlope,
                 null,
                 null,
                 null,

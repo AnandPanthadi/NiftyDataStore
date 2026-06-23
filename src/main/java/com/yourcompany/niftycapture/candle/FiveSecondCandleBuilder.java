@@ -134,6 +134,14 @@ public class FiveSecondCandleBuilder {
         return List.copyOf(candles.subList(fromIndex, candles.size()));
     }
 
+    public void seedClosedCandleForReplay(Candle1m candle) {
+        if (candle == null || candle.instrumentKey() == null || candle.time() == null) {
+            return;
+        }
+        markBucketClosed(new BucketKey(candle.instrumentKey(), candle.time()));
+        addClosedCandle(candle);
+    }
+
     @Scheduled(fixedDelay = 3_600_000, initialDelay = 600_000)
     public void cleanupOldCandles() {
         if (!properties.fiveSecondCandleEnabled() || !properties.fiveSecondCandleStorageEnabled()) {

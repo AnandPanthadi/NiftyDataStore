@@ -16,6 +16,7 @@ public record StrategyProperties(
         boolean reelStylePeEnabled,
         boolean pePremiumBreakoutEnabled,
         boolean pePremiumBreakoutAllPeEnabled,
-        boolean cePremiumBreakoutAllCeEnabled
+        boolean cePremiumBreakoutAllCeEnabled,
+        boolean volumeProfileCeOrderflowEnabled
 ) {
 }

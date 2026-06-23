@@ -309,7 +309,8 @@ class CePremiumBreakoutAllCeStrategyTest {
                 false,
                 false,
                 false,
-                ceAllEnabled
+                ceAllEnabled,
+                false
         );
     }
 

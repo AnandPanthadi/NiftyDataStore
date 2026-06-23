@@ -1,0 +1,5 @@
+strategy_name,trades,closed_trades,open_trades,wins,losses,flat,unknown,win_rate_closed_pct,target_hits,stop_hits,gross_profit_points,gross_loss_points,net_pnl_points,net_pnl_qty,open_unrealized_points,open_unrealized_qty,profit_factor,avg_pnl_points,best_pnl_points,worst_pnl_points,avg_hold_minutes
+snapshot-pattern-v1,8,8,0,5,3,0,0,62.50,3,0,40.10,-17.60,22.50,1462.50,0.00,0.00,2.28,2.81,20.00,-6.85,12.70
+volume-profile-ce-orderflow,6,6,0,3,3,0,0,50.00,3,3,30.00,-30.00,0.00,0.00,0.00,0.00,1.00,0.00,10.00,-10.00,7.10
+reel-style-pe,6,6,0,3,3,0,0,50.00,3,3,14.27,-15.97,-1.70,-110.26,0.00,0.00,0.89,-0.28,10.27,-6.52,6.66
+vwap-momentum-breakout,20,20,0,7,13,0,0,35.00,7,13,39.90,-60.86,-20.96,-1362.11,0.00,0.00,0.66,-1.05,9.22,-7.30,3.62

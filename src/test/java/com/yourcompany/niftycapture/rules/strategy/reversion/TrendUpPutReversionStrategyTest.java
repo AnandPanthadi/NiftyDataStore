@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TrendUpPutReversionStrategyTest {
 
     private final TrendUpPutReversionStrategy strategy = new TrendUpPutReversionStrategy(
-            new StrategyProperties(false, false, false, false, true, true, true, 3, false, false, false, false, false)
+            new StrategyProperties(false, false, false, false, true, true, true, 3, false, false, false, false, false, false)
     );
 
     @Test
@@ -41,7 +41,7 @@ class TrendUpPutReversionStrategyTest {
     @Test
     void returnsNoEvaluationsWhenDisabled() {
         TrendUpPutReversionStrategy disabled = new TrendUpPutReversionStrategy(
-                new StrategyProperties(false, false, false, false, false, false, false, 3, false, false, false, false, false)
+                new StrategyProperties(false, false, false, false, false, false, false, 3, false, false, false, false, false, false)
         );
 
         assertThat(disabled.evaluations(snapshot(

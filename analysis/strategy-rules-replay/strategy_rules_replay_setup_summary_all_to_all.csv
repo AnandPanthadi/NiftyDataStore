@@ -1,0 +1,8 @@
+key_1,key_2,key_3,trades,wins,losses,flat,win_rate_pct,gross_profit_points,gross_loss_points,net_pnl_points,net_pnl_qty,avg_pnl_points,best_pnl_points,worst_pnl_points,avg_hold_minutes
+volume-profile-ce-orderflow,CE_VOLUME_PROFILE_VAH_BREAK_ORDERFLOW,CE,47,27,20,0,57.45,270.00,-200.00,70.00,4550.00,1.49,10.00,-10.00,16.24
+vwap-momentum-breakout,VWAP_MOMENTUM_BREAKOUT_CE,CE,8,5,3,0,62.50,87.46,-21.31,66.15,4299.95,8.27,18.00,-15.00,7.16
+snapshot-pattern-v1,PE_MORNING_PRESSURE,PE,24,17,7,0,70.83,120.25,-63.40,56.85,3695.25,2.37,20.00,-15.00,9.71
+trend-up-put-reversion,TREND_UP_PE_REVERSION,PE,1,1,0,0,100.00,15.37,0.00,15.37,998.79,15.37,15.37,15.37,3.67
+reel-style-pe,PERFECT_RETEST_PE_1M_TUNED,PE,1,1,0,0,100.00,6.36,0.00,6.36,413.25,6.36,6.36,6.36,12.25
+pe-premium-breakout-all-pe,PE_BREAKOUT_BA150_VOL200_DELTA45_SPREAD30_BEFORE11,PE,21,12,9,0,57.14,96.00,-90.00,6.00,390.00,0.29,10.00,-10.00,7.38
+reel-style-pe,EMA_TREND_BOUNCE_PE_1M_TUNED,PE,42,24,18,0,57.14,216.93,-238.41,-21.48,-1396.24,-0.51,28.92,-22.97,17.55

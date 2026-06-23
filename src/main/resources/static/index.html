@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NIFTY Capture Dashboard</title>
+    <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="page-shell">
+    <aside class="sidebar">
+        <div class="brand-block">
+            <span class="brand-mark">NC</span>
+            <div>
+                <p class="eyebrow">Trading Desk</p>
+                <h1>NIFTY Capture</h1>
+            </div>
+        </div>
+
+        <nav class="module-nav" aria-label="Dashboard modules">
+            <a href="#dashboard" class="nav-link active" data-module="dashboard">Dashboard</a>
+            <a href="#market" class="nav-link" data-module="market">Market Snapshot</a>
+            <a href="#volume-profile" class="nav-link" data-module="volume-profile">Volume Profile</a>
+            <a href="#signals" class="nav-link" data-module="signals">Trade Signals</a>
+            <a href="#strategies" class="nav-link" data-module="strategies">Strategies</a>
+            <a href="#system" class="nav-link" data-module="system">System</a>
+        </nav>
+
+        <div class="sidebar-card">
+            <p class="eyebrow">Session</p>
+            <strong id="sessionWindow">--</strong>
+            <span id="tradingSessionBadge" class="mini-pill neutral">Checking</span>
+        </div>
+    </aside>
+
+    <main class="main-stage">
+        <header class="hero">
+            <div>
+                <p class="eyebrow">Live market intelligence</p>
+                <h2>Capture, evaluate, and monitor NIFTY setups from one desk.</h2>
+            </div>
+            <div class="hero-actions">
+                <button id="refreshButton" class="button primary" type="button">Refresh</button>
+                <a class="button ghost" href="/actuator/health" target="_blank" rel="noreferrer">Health</a>
+            </div>
+        </header>
+
+        <section class="status-strip" aria-label="Dashboard status">
+            <div>
+                <span class="status-dot" id="apiDot"></span>
+                <span id="apiState">Loading dashboard API</span>
+            </div>
+            <div>
+                <span class="status-dot" id="streamerDot"></span>
+                <span id="streamerState">Checking streamer</span>
+            </div>
+            <div>
+                <span>Last update:</span>
+                <strong id="lastUpdated">--</strong>
+            </div>
+        </section>
+
+        <section id="module-dashboard" class="module-panel active">
+            <div class="kpi-grid">
+                <article class="kpi-card highlight">
+                    <p class="eyebrow">Future LTP</p>
+                    <strong id="futureClose">--</strong>
+                    <span id="futureVwap">Session VWAP --</span>
+                </article>
+                <article class="kpi-card">
+                    <p class="eyebrow">Direction Bias</p>
+                    <strong id="directionBias">--</strong>
+                    <span id="scoreSpread">Bull/Bear --</span>
+                </article>
+                <article class="kpi-card">
+                    <p class="eyebrow">PCR OI</p>
+                    <strong id="pcrOi">--</strong>
+                    <span id="oiTotals">CE / PE OI --</span>
+                </article>
+                <article class="kpi-card">
+                    <p class="eyebrow">Today P&L</p>
+                    <strong id="todayPnl">--</strong>
+                    <span id="todayTrades">Trades --</span>
+                </article>
+            </div>
+
+            <div class="dashboard-grid">
+                <article class="panel chart-panel">
+                    <div class="panel-header">
+                        <div>
+                            <p class="eyebrow">Market Series</p>
+                            <h3>Future close vs session VWAP</h3>
+                        </div>
+                        <span id="chartPoints" class="mini-pill">0 points</span>
+                    </div>
+                    <canvas id="marketChart" height="280"></canvas>
+                </article>
+
+                <article class="panel pressure-panel">
+                    <div class="panel-header">
+                        <div>
+                            <p class="eyebrow">Option Desk</p>
+                            <h3>ATM pressure</h3>
+                        </div>
+                    </div>
+                    <div class="pressure-lanes">
+                        <div class="pressure-lane call">
+                            <span>CE</span>
+                            <strong id="ceClose">--</strong>
+                            <small id="ceMetrics">Vol --</small>
+                        </div>
+                        <div class="pressure-lane put">
+                            <span>PE</span>
+                            <strong id="peClose">--</strong>
+                            <small id="peMetrics">Vol --</small>
+                        </div>
+                    </div>
+                    <div class="wall-grid">
+                        <div>
+                            <span>Call wall</span>
+                            <strong id="callWall">--</strong>
+                        </div>
+                        <div>
+                            <span>Put wall</span>
+                            <strong id="putWall">--</strong>
+                        </div>
+                        <div>
+                            <span>Max pain</span>
+                            <strong id="maxPain">--</strong>
+                        </div>
+                    </div>
+                </article>
+            </div>
+
+            <article class="panel">
+                <div class="panel-header">
+                    <div>
+                        <p class="eyebrow">Recent Signals</p>
+                        <h3>Latest trade journal</h3>
+                    </div>
+                    <a href="#signals" class="text-link" data-jump="signals">View all</a>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Strategy</th>
+                            <th>Setup</th>
+                            <th>Instrument</th>
+                            <th>Entry</th>
+                            <th>Result</th>
+                            <th>P&L</th>
+                        </tr>
+                        </thead>
+                        <tbody id="dashboardSignalRows">
+                        <tr><td colspan="7">Loading signals...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        </section>
+
+        <section id="module-market" class="module-panel">
+            <div class="two-column">
+                <article class="panel">
+                    <div class="panel-header">
+                        <div>
+                            <p class="eyebrow">Latest Snapshot</p>
+                            <h3 id="snapshotTime">No snapshot loaded</h3>
+                        </div>
+                        <span id="snapshotAge" class="mini-pill neutral">--</span>
+                    </div>
+                    <div class="detail-grid" id="snapshotDetails"></div>
+                </article>
+
+                <article class="panel">
+                    <div class="panel-header">
+                        <div>
+                            <p class="eyebrow">Regime Stack</p>
+                            <h3>Bias components</h3>
+                        </div>
+                    </div>
+                    <div id="biasStack" class="chip-cloud"></div>
+                    <div class="reason-box">
+                        <span>No-trade reason</span>
+                        <strong id="noTradeReason">--</strong>
+                    </div>
+                </article>
+            </div>
+        </section>
+
+        <section id="module-volume-profile" class="module-panel">
+            <article class="panel volume-hero-panel">
+                <div class="panel-header">
+                    <div>
+                        <p class="eyebrow">ATM Volume Profile</p>
+                        <h3>15-minute profile from 5-second candles</h3>
+                    </div>
+                    <span id="volumeProfileSnapshot" class="mini-pill neutral">--</span>
+                </div>
+                <form id="volumeProfileControls" class="inline-controls">
+                    <label>
+                        <span>Price bucket</span>
+                        <input id="volumeProfileBucketSize" name="bucketSize" type="number" min="0.05" step="0.05" value="1">
+                    </label>
+                    <button class="button primary compact" type="submit">Refresh Profile</button>
+                </form>
+                <p id="volumeProfileNote" class="muted">Loading ATM volume profile...</p>
+            </article>
+
+            <div class="volume-profile-grid">
+                <article class="panel profile-card call-profile">
+                    <div class="panel-header">
+                        <div>
+                            <p class="eyebrow">ATM CE</p>
+                            <h3 id="ceProfileTitle">--</h3>
+                        </div>
+                        <span class="mini-pill good">Call</span>
+                    </div>
+                    <div class="profile-metrics">
+                        <div><span>POC</span><strong id="ceProfilePoc">--</strong></div>
+                        <div><span>Value Area</span><strong id="ceProfileVa">--</strong></div>
+                        <div><span>Total Volume</span><strong id="ceProfileVolume">--</strong></div>
+                        <div><span>5s Candles</span><strong id="ceProfileCandles">--</strong></div>
+                    </div>
+                    <div class="decision-stack">
+                        <div class="readiness-row">
+                            <span id="ceReadinessBadge" class="readiness-badge wait">WAIT</span>
+                            <strong id="ceProfileStatus">--</strong>
+                        </div>
+                        <div class="profile-plan">
+                            <div><span>Trigger Above</span><strong id="ceTriggerAbove">--</strong></div>
+                            <div><span>POC Support</span><strong id="cePocSupport">--</strong></div>
+                            <div><span>Weak Below</span><strong id="ceWeakBelow">--</strong></div>
+                        </div>
+                        <p id="ceProfileSuggestion" class="decision-copy">Waiting for CE profile data.</p>
+                        <div id="cePocWarning" class="poc-warning">Near POC: avoid fresh entry until breakout.</div>
+                        <div class="flow-row">
+                            <span id="ceDeltaStatus" class="flow-pill neutral">Delta --</span>
+                            <span id="ceCvdStatus" class="flow-pill neutral">CVD --</span>
+                            <span id="ceAbsorptionStatus" class="flow-pill neutral">Absorption --</span>
+                        </div>
+                    </div>
+                    <div id="ceProfileLevels" class="profile-levels"></div>
+                </article>
+
+                <article class="panel strength-summary-card">
+                    <div class="panel-header">
+                        <div>
+                            <p class="eyebrow">Market Read</p>
+                            <h3 id="optionStrengthTitle">Option Strength</h3>
+                        </div>
+                        <span id="tradeReadinessBadge" class="readiness-badge wait">WAIT</span>
+                    </div>
+                    <div class="strength-stat-grid">
+                        <div><span>CE Volume</span><strong id="strengthCeVolume">--</strong></div>
+                        <div><span>PE Volume</span><strong id="strengthPeVolume">--</strong></div>
+                        <div><span>Volume Ratio</span><strong id="strengthRatio">--</strong></div>
+                        <div><span>Bias</span><strong id="strengthBias">--</strong></div>
+                    </div>
+                    <p id="tradeReadinessReason" class="decision-copy">Waiting for ATM profile data.</p>
+                    <div class="avoid-box">
+                        <span>Avoid Zone</span>
+                        <strong id="avoidZoneText">--</strong>
+                    </div>
+                </article>
+
+                <article class="panel profile-card put-profile">
+                    <div class="panel-header">
+                        <div>
+                            <p class="eyebrow">ATM PE</p>
+                            <h3 id="peProfileTitle">--</h3>
+                        </div>
+                        <span class="mini-pill bad">Put</span>
+                    </div>
+                    <div class="profile-metrics">
+                        <div><span>POC</span><strong id="peProfilePoc">--</strong></div>
+                        <div><span>Value Area</span><strong id="peProfileVa">--</strong></div>
+                        <div><span>Total Volume</span><strong id="peProfileVolume">--</strong></div>
+                        <div><span>5s Candles</span><strong id="peProfileCandles">--</strong></div>
+                    </div>
+                    <div class="decision-stack">
+                        <div class="readiness-row">
+                            <span id="peReadinessBadge" class="readiness-badge wait">WAIT</span>
+                            <strong id="peProfileStatus">--</strong>
+                        </div>
+                        <div class="profile-plan">
+                            <div><span>Trigger Above</span><strong id="peTriggerAbove">--</strong></div>
+                            <div><span>POC Support</span><strong id="pePocSupport">--</strong></div>
+                            <div><span>Weak Below</span><strong id="peWeakBelow">--</strong></div>
+                        </div>
+                        <p id="peProfileSuggestion" class="decision-copy">Waiting for PE profile data.</p>
+                        <div id="pePocWarning" class="poc-warning">Near POC: avoid fresh entry until breakout.</div>
+                        <div class="flow-row">
+                            <span id="peDeltaStatus" class="flow-pill neutral">Delta --</span>
+                            <span id="peCvdStatus" class="flow-pill neutral">CVD --</span>
+                            <span id="peAbsorptionStatus" class="flow-pill neutral">Absorption --</span>
+                        </div>
+                    </div>
+                    <div id="peProfileLevels" class="profile-levels"></div>
+                </article>
+            </div>
+
+            <article class="panel final-read-panel">
+                <div class="panel-header">
+                    <div>
+                        <p class="eyebrow">Decision Hint</p>
+                        <h3>Final suggestion</h3>
+                    </div>
+                </div>
+                <div class="final-read-grid">
+                    <div>
+                        <span>Current Read</span>
+                        <strong id="finalCurrentRead">--</strong>
+                    </div>
+                    <div>
+                        <span>Preferred Action</span>
+                        <strong id="finalPreferredAction">--</strong>
+                    </div>
+                    <div>
+                        <span>Avoid</span>
+                        <strong id="finalAvoid">--</strong>
+                    </div>
+                </div>
+            </article>
+        </section>
+
+        <section id="module-signals" class="module-panel">
+            <article class="panel">
+                <div class="panel-header">
+                    <div>
+                        <p class="eyebrow">Trade Signals</p>
+                        <h3>Journal and live monitoring</h3>
+                    </div>
+                    <span id="signalCount" class="mini-pill">0 rows</span>
+                </div>
+                <form id="signalFilters" class="filter-bar">
+                    <label>
+                        <span>Strategy</span>
+                        <select id="filterStrategy" name="strategyName">
+                            <option value="">All strategies</option>
+                        </select>
+                    </label>
+                    <label>
+                        <span>Setup</span>
+                        <select id="filterSetup" name="setupType">
+                            <option value="">All setups</option>
+                        </select>
+                    </label>
+                    <label>
+                        <span>Direction</span>
+                        <select id="filterDirection" name="direction">
+                            <option value="">All directions</option>
+                        </select>
+                    </label>
+                    <label>
+                        <span>Result</span>
+                        <select id="filterResult" name="result">
+                            <option value="">All results</option>
+                        </select>
+                    </label>
+                    <label>
+                        <span>From</span>
+                        <input id="filterFromDate" name="fromDate" type="date">
+                    </label>
+                    <label>
+                        <span>To</span>
+                        <input id="filterToDate" name="toDate" type="date">
+                    </label>
+                    <label>
+                        <span>Rows</span>
+                        <select id="filterLimit" name="limit">
+                            <option value="50">50</option>
+                            <option value="100" selected>100</option>
+                            <option value="200">200</option>
+                        </select>
+                    </label>
+                    <div class="filter-actions">
+                        <button class="button primary compact" type="submit">Apply</button>
+                        <button id="clearSignalFilters" class="button ghost compact" type="button">Clear</button>
+                    </div>
+                </form>
+                <div class="table-wrap tall">
+                    <table>
+                        <thead>
+                        <tr>
+                            <th>Signal Time</th>
+                            <th>Direction</th>
+                            <th>Option</th>
+                            <th>Strategy</th>
+                            <th>Entry</th>
+                            <th>SL / T1 / T2</th>
+                            <th>Live</th>
+                            <th>Result</th>
+                            <th>P&L</th>
+                        </tr>
+                        </thead>
+                        <tbody id="signalRows">
+                        <tr><td colspan="9">Loading signals...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        </section>
+
+        <section id="module-strategies" class="module-panel">
+            <div class="two-column">
+                <article class="panel">
+                    <div class="panel-header">
+                        <div>
+                            <p class="eyebrow">Strategy Performance</p>
+                            <h3>Last 10 days</h3>
+                        </div>
+                    </div>
+                    <div id="strategyCards" class="strategy-grid"></div>
+                </article>
+
+                <article class="panel">
+                    <div class="panel-header">
+                        <div>
+                            <p class="eyebrow">Rejections</p>
+                            <h3>Rejected candidate pressure</h3>
+                        </div>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                            <tr>
+                                <th>Strategy</th>
+                                <th>Direction</th>
+                                <th>Count</th>
+                                <th>Avg Score</th>
+                            </tr>
+                            </thead>
+                            <tbody id="rejectionRows">
+                            <tr><td colspan="4">Loading rejections...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+            </div>
+        </section>
+
+        <section id="module-system" class="module-panel">
+            <div class="two-column">
+                <article class="panel">
+                    <div class="panel-header">
+                        <div>
+                            <p class="eyebrow">Streamer</p>
+                            <h3>Subscriptions and live ticks</h3>
+                        </div>
+                        <span id="streamerBadge" class="mini-pill neutral">--</span>
+                    </div>
+                    <div class="detail-grid" id="streamerDetails"></div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                            <tr>
+                                <th>Instrument</th>
+                                <th>Type</th>
+                                <th>LTP</th>
+                                <th>Age</th>
+                            </tr>
+                            </thead>
+                            <tbody id="tickRows">
+                            <tr><td colspan="4">Loading ticks...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+
+                <article class="panel">
+                    <div class="panel-header">
+                        <div>
+                            <p class="eyebrow">Configuration</p>
+                            <h3>Enabled modules</h3>
+                        </div>
+                    </div>
+                    <div id="settingsCards" class="settings-grid"></div>
+                </article>
+            </div>
+        </section>
+    </main>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

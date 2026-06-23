@@ -1,0 +1,5 @@
+option_type,result,losses,net_pnl_points,avg_pnl_points,avg_mfe_points,avg_mae_points,losses_with_mfe_ge_2,losses_with_mfe_ge_5,losses_with_mfe_ge_8
+CE,STOP_LOSS_HIT,46,-488.55,-10.62,3.02,-10.24,19,12,10
+CE,TIME_EXIT,3,-14.90,-4.97,-0.53,-4.97,1,0,0
+CE,LIVE_STOP_LOSS_HIT,1,-1.92,-1.92,-1.20,-1.20,0,0,0
+PE,STOP_LOSS_HIT,14,-157.65,-11.26,4.21,-11.54,8,4,3

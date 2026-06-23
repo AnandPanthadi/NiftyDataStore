@@ -1,0 +1,5 @@
+strategy_name,setup_type,option_type,trades,closed_trades,open_trades,wins,losses,flat,unknown,win_rate_closed_pct,net_pnl_points,net_pnl_qty,open_unrealized_points,open_unrealized_qty
+pe-premium-breakout-all-pe,PE_BREAKOUT_BA150_VOL200_DELTA45_SPREAD30_BEFORE11,PE,4,4,0,3,1,0,0,75.00,20.00,1300.00,0.00,0.00
+reel-style-pe,EMA_TREND_BOUNCE_PE_1M_TUNED,PE,5,5,0,3,2,0,0,60.00,3.19,207.43,0.00,0.00
+vwap-momentum-breakout,VWAP_MOMENTUM_BREAKOUT_CE,CE,7,7,0,3,4,0,0,42.86,9.91,644.09,0.00,0.00
+volume-profile-ce-orderflow,CE_VOLUME_PROFILE_VAH_BREAK_ORDERFLOW,CE,7,7,0,2,5,0,0,28.57,-30.00,-1950.00,0.00,0.00

@@ -41,6 +41,7 @@ public class VwapMomentumBreakoutStrategy implements TradingStrategy {
     private static final BigDecimal PE_PULLBACK_MAX_FUTURE_TBQ_TSQ_RATIO = BigDecimal.valueOf(0.70);
     private static final BigDecimal PE_PULLBACK_MIN_RSI = BigDecimal.valueOf(45);
     private static final BigDecimal PE_PULLBACK_MAX_RSI = BigDecimal.valueOf(65);
+    private static final boolean PE_ENTRIES_ENABLED = false;
     private static final LocalTime LATE_PE_START_TIME = LocalTime.NOON;
     private static final LocalTime PE_CUTOFF_TIME = LocalTime.of(14, 30);
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
@@ -158,7 +159,14 @@ public class VwapMomentumBreakoutStrategy implements TradingStrategy {
             hardOrderFlowReject = orderFlowRejectsCe(snapshot, orderFlowDecision);
             score += add(rsiBullish(snapshot.spotRsi()), 10, "RSI bullish but not overextended", passed, failed);
             score += add(optionOiVolumeOk(option), 10, "CE volume and OI minimum passed", passed, failed);
+            if (!ceContextFiltersOk(snapshot, passed, failed)) {
+                score = 0;
+            }
         } else {
+            if (!PE_ENTRIES_ENABLED) {
+                failed.add("VWAP PE entries disabled: DB history shows negative edge");
+                return new Score(BigDecimal.ZERO, passed, failed);
+            }
             boolean pePullbackReversal = pePullbackReversalContext(snapshot);
             score += add(snapshot.vwapBias() == DirectionBias.BEARISH || pePullbackReversal,
                     15, "Future below VWAP or PE pullback reversal context", passed, failed);
@@ -195,6 +203,19 @@ public class VwapMomentumBreakoutStrategy implements TradingStrategy {
             score = 0;
         }
         return new Score(BigDecimal.valueOf(score), passed, failed);
+    }
+
+    private static boolean ceContextFiltersOk(NiftyMarketSnapshot snapshot, List<String> passed, List<String> failed) {
+        boolean trendingUp = snapshot.marketRegime() == MarketRegime.TRENDING_UP;
+        boolean liquidityOrLiveOrderflow = snapshot.liquidityBias() == DirectionBias.BULLISH
+                || passed.contains("Live orderflow confirms CE buy");
+        boolean rsiNotOverextended = snapshot.spotRsi() != null
+                && snapshot.spotRsi().compareTo(BigDecimal.valueOf(72)) <= 0;
+        boolean ok = true;
+        ok &= require(trendingUp, "CE market regime TRENDING_UP", passed, failed);
+        ok &= require(liquidityOrLiveOrderflow, "CE liquidity bullish or live orderflow confirmed", passed, failed);
+        ok &= require(rsiNotOverextended, "CE RSI not overextended <= 72", passed, failed);
+        return ok;
     }
 
     private static StrategySignalCandidate candidate(DirectionBias direction, OptionType optionType, Candle1m option, Score score, String setupType) {

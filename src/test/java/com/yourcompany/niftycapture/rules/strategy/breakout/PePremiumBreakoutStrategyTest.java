@@ -234,6 +234,7 @@ class PePremiumBreakoutStrategyTest {
                 false,
                 enabled,
                 false,
+                false,
                 false
         );
     }
